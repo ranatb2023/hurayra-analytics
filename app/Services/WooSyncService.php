@@ -47,7 +47,7 @@ class WooSyncService
     public function sync(bool $full = false): array
     {
         if (! $this->isConfigured()) {
-            throw new RuntimeException('WooCommerce sync is not configured: set WC_DB_HOST, WC_DB_NAME, WC_DB_USER and WC_DB_PASS.');
+            throw new RuntimeException('WooCommerce sync is not configured: set WC_API_URL, WC_API_KEY and WC_API_SECRET (or WC_DB_HOST, WC_DB_NAME, WC_DB_USER and WC_DB_PASS).');
         }
 
         // Taken before reading, so anything updated during the run is picked
@@ -81,6 +81,10 @@ class WooSyncService
      */
     public function fetchOrders(?string $since): iterable
     {
+        if ($this->usesApi()) {
+            return $this->api()->orders($since);
+        }
+
         return $this->select($this->ordersSql($since !== null), $since !== null ? [$since] : []);
     }
 
@@ -91,6 +95,10 @@ class WooSyncService
      */
     public function fetchStatusNotes(?string $since): iterable
     {
+        if ($this->usesApi()) {
+            return $this->api()->statusNotes($since);
+        }
+
         return $this->select($this->notesSql($since !== null), $since !== null ? [$since] : []);
     }
 
@@ -132,6 +140,10 @@ class WooSyncService
         }
 
         try {
+            if ($this->usesApi()) {
+                return $this->api()->orderCount();
+            }
+
             $p = $this->prefix();
             $row = $this->select(
                 "SELECT COUNT(*) AS n FROM {$p}wc_orders WHERE type = 'shop_order'"
@@ -156,6 +168,10 @@ class WooSyncService
         }
 
         try {
+            if ($this->usesApi()) {
+                return $this->api()->statusCounts();
+            }
+
             $p = $this->prefix();
             $counts = [];
 
@@ -226,6 +242,19 @@ class WooSyncService
 
         return $changes === [] ? 0 : $this->history->upsert($changes);
     }
+
+    /** True when the REST API is configured; it then takes precedence over the database. */
+    public function usesApi(): bool
+    {
+        return WooApiSource::isConfigured();
+    }
+
+    private function api(): WooApiSource
+    {
+        return $this->apiSource ??= app(WooApiSource::class);
+    }
+
+    private ?WooApiSource $apiSource = null;
 
     /** When to read from: the last sync, less a small overlap. Null = read everything. */
     private function since(): ?string

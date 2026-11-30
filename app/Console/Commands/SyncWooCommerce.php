@@ -15,7 +15,7 @@ class SyncWooCommerce extends Command
     public function handle(WooSyncService $sync): int
     {
         if (! $sync->isConfigured()) {
-            $this->warn('WooCommerce sync is not configured (WC_DB_HOST / WC_DB_NAME). CSV upload is still available.');
+            $this->warn('WooCommerce sync is not configured (WC_API_URL + key, or WC_DB_HOST / WC_DB_NAME). CSV upload is still available.');
 
             return self::SUCCESS;
         }
