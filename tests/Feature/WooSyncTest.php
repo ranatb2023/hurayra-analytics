@@ -25,7 +25,7 @@ class WooSyncTest extends TestCase
     {
         parent::setUp();
 
-        config(['woocommerce.enabled' => true, 'woocommerce.table_prefix' => 'wp_']);
+        config(['woocommerce.enabled' => true, 'woocommerce.table_prefix' => 'wp_', 'woocommerce.api.url' => null]);
         $this->travelTo(CarbonImmutable::parse('2026-10-08 12:00:00', 'Europe/London'));
     }
 

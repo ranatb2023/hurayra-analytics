@@ -29,64 +29,51 @@ class WooApiSource
             && filled(config('woocommerce.api.secret'));
     }
 
+    /** Only what the rows need: the full payload is several times larger. */
+    private const FIELDS = 'id,parent_id,status,customer_id,billing,date_created_gmt,date_modified_gmt,total,total_tax,'
+        .'shipping_total,line_items,coupon_lines,refunds,meta_data,billing_period,billing_interval,'
+        .'next_payment_date_gmt,end_date_gmt,cancelled_date_gmt';
+
     /**
      * Orders and subscriptions changed since $since (GMT 'Y-m-d H:i:s'), or
      * all of them when null, as export-shaped rows.
      *
-     * @return array<int, array<string, mixed>>
+     * Streamed a page at a time: the whole store does not fit in a 128 MB
+     * PHP process, so nothing but compact rows and the parent map is kept.
+     *
+     * @return iterable<int, array<string, mixed>>
      */
-    public function orders(?string $since): array
+    public function orders(?string $since): iterable
     {
-        $subscriptions = $this->all('subscriptions', $since);
-        $orders = $this->all('orders', $since);
+        $subscriptions = $this->subscriptions($since);
 
-        // Parent link: the subscription whose parent is this order.
-        $parentOf = [];
-        foreach ($subscriptions as $s) {
-            $parent = (int) ($s['parent_id'] ?? 0);
-            if ($parent > 0 && (! isset($parentOf[$parent]) || $s['id'] < $parentOf[$parent])) {
-                $parentOf[$parent] = (int) $s['id'];
+        foreach ($subscriptions['rows'] as $row) {
+            yield $row;
+        }
+
+        foreach ($this->pages('orders', $since) as $page) {
+            // An order can change without its subscription changing (a parent
+            // order marked completed). Keep the link the dashboard already has
+            // rather than demoting it to one-time.
+            $known = $this->knownLinks(array_map(fn ($o) => (int) $o['id'], $page));
+
+            foreach ($page as $o) {
+                $renewal = (int) $this->meta($o, '_subscription_renewal');
+                $id = (int) $o['id'];
+
+                if ($renewal > 0) {
+                    [$subscriptionId, $relationship] = [$renewal, 'renewal'];
+                } elseif (isset($subscriptions['parent_of'][$id])) {
+                    [$subscriptionId, $relationship] = [$subscriptions['parent_of'][$id], 'parent'];
+                } elseif (isset($known[$id])) {
+                    [$subscriptionId, $relationship] = $known[$id];
+                } else {
+                    [$subscriptionId, $relationship] = [null, 'one_time'];
+                }
+
+                yield $this->row($o, 'shop_order', $subscriptionId, $relationship);
             }
         }
-
-        // An order can change without its subscription changing (a parent
-        // order marked completed). Keep the link the dashboard already has
-        // rather than demoting it to one-time.
-        $known = $this->knownLinks(array_map(fn ($o) => (int) $o['id'], $orders));
-
-        $rows = [];
-
-        foreach ($orders as $o) {
-            $renewal = (int) $this->meta($o, '_subscription_renewal');
-            $id = (int) $o['id'];
-
-            if ($renewal > 0) {
-                [$subscriptionId, $relationship] = [$renewal, 'renewal'];
-            } elseif (isset($parentOf[$id])) {
-                [$subscriptionId, $relationship] = [$parentOf[$id], 'parent'];
-            } elseif (isset($known[$id])) {
-                [$subscriptionId, $relationship] = $known[$id];
-            } else {
-                [$subscriptionId, $relationship] = [null, 'one_time'];
-            }
-
-            $rows[] = $this->row($o, 'shop_order', $subscriptionId, $relationship);
-        }
-
-        foreach ($subscriptions as $s) {
-            $row = $this->row($s, 'shop_subscription', null, 'subscription');
-            $row['ended_at'] = $this->date($s['end_date_gmt'] ?? '')
-                ?? $this->date($s['cancelled_date_gmt'] ?? '')
-                ?? $this->date($s['date_modified_gmt'] ?? '');
-            $row['billing_period'] = $s['billing_period'] ?? null;
-            $row['billing_interval'] = $s['billing_interval'] ?? null;
-            $row['next_payment_at'] = $this->date($s['next_payment_date_gmt'] ?? '');
-            $rows[] = $row;
-        }
-
-        usort($rows, fn ($a, $b) => strcmp((string) $a['date_created_gmt'], (string) $b['date_created_gmt']));
-
-        return $rows;
     }
 
     /**
@@ -94,14 +81,12 @@ class WooApiSource
      * $since, written after it. A status change always touches the
      * subscription's modified date, so only those subscriptions are read.
      *
-     * @return array<int, array<string, mixed>>
+     * @return iterable<int, array<string, mixed>>
      */
-    public function statusNotes(?string $since): array
+    public function statusNotes(?string $since): iterable
     {
-        $rows = [];
-
-        foreach ($this->all('subscriptions', $since) as $s) {
-            $notes = $this->get("subscriptions/{$s['id']}/notes", ['type' => 'any'])->json();
+        foreach ($this->subscriptions($since)['ids'] as $id) {
+            $notes = $this->get("subscriptions/{$id}/notes", ['type' => 'any', '_fields' => 'date_created_gmt,note'])->json();
 
             foreach (is_array($notes) ? $notes : [] as $n) {
                 $at = $this->date($n['date_created_gmt'] ?? '');
@@ -111,14 +96,50 @@ class WooApiSource
                     continue;
                 }
 
-                $rows[] = ['subscription_id' => (int) $s['id'], 'changed_at' => $at, 'note' => $note];
+                yield ['subscription_id' => $id, 'changed_at' => $at, 'note' => $note];
             }
         }
-
-        usort($rows, fn ($a, $b) => strcmp($a['changed_at'], $b['changed_at']));
-
-        return $rows;
     }
+
+    /**
+     * Subscriptions changed since $since, read once per run and kept only as
+     * rows, ids and the parent-order map.
+     *
+     * @return array{rows: array<int, array<string, mixed>>, ids: array<int, int>, parent_of: array<int, int>}
+     */
+    private function subscriptions(?string $since): array
+    {
+        return $this->subscriptions[(string) $since] ??= (function () use ($since) {
+            $out = ['rows' => [], 'ids' => [], 'parent_of' => []];
+
+            foreach ($this->pages('subscriptions', $since) as $page) {
+                foreach ($page as $s) {
+                    $id = (int) $s['id'];
+                    $parent = (int) ($s['parent_id'] ?? 0);
+
+                    if ($parent > 0 && (! isset($out['parent_of'][$parent]) || $id < $out['parent_of'][$parent])) {
+                        $out['parent_of'][$parent] = $id;
+                    }
+
+                    $row = $this->row($s, 'shop_subscription', null, 'subscription');
+                    $row['ended_at'] = $this->date($s['end_date_gmt'] ?? '')
+                        ?? $this->date($s['cancelled_date_gmt'] ?? '')
+                        ?? $this->date($s['date_modified_gmt'] ?? '');
+                    $row['billing_period'] = $s['billing_period'] ?? null;
+                    $row['billing_interval'] = $s['billing_interval'] ?? null;
+                    $row['next_payment_at'] = $this->date($s['next_payment_date_gmt'] ?? '');
+
+                    $out['rows'][] = $row;
+                    $out['ids'][] = $id;
+                }
+            }
+
+            return $out;
+        })();
+    }
+
+    /** @var array<string, array{rows: array, ids: array, parent_of: array}> */
+    private array $subscriptions = [];
 
     /** Orders as WP Admin's "All" counts them. */
     public function orderCount(): int
@@ -190,37 +211,31 @@ class WooApiSource
     }
 
     /**
-     * Every page of an endpoint, changed since $since when given.
+     * Every page of an endpoint, changed since $since when given, one page
+     * (at most PER_PAGE items) at a time.
      *
-     * @return array<int, array<string, mixed>>
+     * @return iterable<int, array<int, array<string, mixed>>>
      */
-    private function all(string $endpoint, ?string $since): array
+    private function pages(string $endpoint, ?string $since): iterable
     {
-        return $this->fetched[$endpoint.'|'.$since] ??= $this->fetchAll($endpoint, $since);
-    }
-
-    /** @var array<string, array<int, array<string, mixed>>> one sync run reads each listing once */
-    private array $fetched = [];
-
-    /** @return array<int, array<string, mixed>> */
-    private function fetchAll(string $endpoint, ?string $since): array
-    {
-        $query = ['per_page' => self::PER_PAGE, 'status' => 'any', 'orderby' => 'id', 'order' => 'asc'];
+        $query = ['per_page' => self::PER_PAGE, 'status' => 'any', 'orderby' => 'id', 'order' => 'asc', '_fields' => self::FIELDS];
 
         if ($since !== null) {
             $query += ['modified_after' => str_replace(' ', 'T', $since), 'dates_are_gmt' => 'true'];
         }
 
-        $items = [];
         $page = 1;
 
         do {
             $response = $this->get($endpoint, $query + ['page' => $page]);
-            $items = array_merge($items, (array) $response->json());
             $pages = (int) $response->header('X-WP-TotalPages');
-        } while ($page++ < $pages);
+            $items = (array) $response->json();
+            unset($response);
 
-        return $items;
+            if ($items !== []) {
+                yield $items;
+            }
+        } while ($page++ < $pages);
     }
 
     private function get(string $path, array $query = []): Response
