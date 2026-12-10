@@ -59,6 +59,7 @@ jobs:
     needs: test
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Trigger Plesk deploy
         env:
@@ -68,7 +69,7 @@ jobs:
             echo "::error::PLESK_DEPLOY_WEBHOOK secret is missing"
             exit 1
           fi
-          curl -fsS -X POST "$WEBHOOK" \
+          curl -fsS --connect-timeout 10 --max-time 30 -X POST "$WEBHOOK" \
             -H "Content-Type: application/json" \
             -H "X-GitHub-Event: push" \
             -d "{\"ref\":\"${GITHUB_REF}\",\"after\":\"${GITHUB_SHA}\"}"
@@ -77,18 +78,23 @@ jobs:
         run: |
           url="https://hurayra-analytics.trickleup.co/up"
           saw_maint=0
-          for i in $(seq 1 120); do
-            code=$(curl -s -o /dev/null -w "%{http_code}" "$url")
-            if [ "$code" != "200" ]; then saw_maint=1; echo "$(date +%T) $code"; fi
+          for i in $(seq 1 72); do
+            code=$(curl -s -o /dev/null --connect-timeout 5 --max-time 10 -w "%{http_code}" "$url" || true)
+            if [ "$code" = "000" ]; then
+              echo "$(date +%T) no response"
+            elif [ "$code" != "200" ]; then
+              saw_maint=1
+              echo "$(date +%T) $code"
+            fi
             if [ "$saw_maint" = 1 ] && [ "$code" = "200" ]; then
               echo "Deployed and healthy"
               exit 0
             fi
-            if [ "$saw_maint" = 0 ] && [ "$i" -ge 40 ] && [ "$code" = "200" ]; then
+            if [ "$saw_maint" = 0 ] && [ "$i" -ge 24 ] && [ "$code" = "200" ]; then
               echo "::warning::Never saw maintenance mode. Site is up, deploy likely finished before polling started."
               exit 0
             fi
-            sleep 3
+            sleep 5
           done
           echo "::error::Site not healthy after deploy"
           exit 1
