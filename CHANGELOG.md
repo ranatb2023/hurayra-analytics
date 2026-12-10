@@ -5,6 +5,10 @@ All notable changes to Hurayra Analytics. One entry per audit task
 
 ## Unreleased
 
+### Deploy automation (2026-12-10)
+- `deploy/post-deploy.sh` runs on the server after each Plesk Git deploy: `migrate --force`, then `optimize:clear`. Set once in Plesk > Git > "Additional deployment actions".
+- A migration can request a full WooCommerce re-read (`sync_state.full_sync_requested`); the next scheduled `woo:sync` does it and clears the request. The trial_pack migration uses this to backfill, so no manual `woo:sync --full` is needed.
+
 ### Trial packs vs normal orders (2026-12-10)
 - New **Orders** filter in the top bar: All orders / Normal orders / Trial packs. Every card, chart, table, list, CSV and the client report follow it (`order_type=trial|normal` on every `/api/metrics/*` route).
 - A trial pack is an order WooCommerce flagged with the `trial_pack` meta field (on the order or a line item; written once the order completes), stored as `records.trial_pack` by both sync paths and an optional CSV column. Optionally, `TRIAL_MAX_TOTAL` also counts any order at or under that total (GBP, gross).

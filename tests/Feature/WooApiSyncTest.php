@@ -106,6 +106,28 @@ class WooApiSyncTest extends TestCase
         $this->assertFalse(Record::find(100)->trial_pack);
     }
 
+    public function test_a_requested_full_sync_runs_once_then_goes_back_to_incremental(): void
+    {
+        $this->fakeStore();
+        $sync = app(WooSyncService::class);
+
+        // Migrations request one (the trial_pack backfill), so start from a known state.
+        DB::table('sync_state')->delete();
+        $sync->sync();
+        $this->assertNotNull($sync->sync()['since']);
+
+        DB::table('sync_state')->insert(['key' => WooSyncService::FULL_SYNC_REQUESTED, 'value' => 'test']);
+
+        $this->assertNull($sync->sync()['since']);
+        $this->assertFalse(DB::table('sync_state')->where('key', WooSyncService::FULL_SYNC_REQUESTED)->exists());
+        $this->assertNotNull($sync->sync()['since']);
+    }
+
+    public function test_the_trial_pack_migration_requests_a_full_sync(): void
+    {
+        $this->assertTrue(DB::table('sync_state')->where('key', WooSyncService::FULL_SYNC_REQUESTED)->exists());
+    }
+
     public function test_full_sync_maps_api_rows_like_the_export(): void
     {
         $this->fakeStore();

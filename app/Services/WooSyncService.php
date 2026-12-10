@@ -53,7 +53,11 @@ class WooSyncService
         // Taken before reading, so anything updated during the run is picked
         // up next time rather than lost.
         $startedAt = Clock::gmt(Clock::now());
-        $since = $full ? null : $this->since();
+        // A migration that adds a synced column sets full_sync_requested, so
+        // the next scheduled run backfills every row without anyone having
+        // to run `woo:sync --full` by hand after a deploy.
+        $requested = $this->fullSyncRequested();
+        $since = $full || $requested ? null : $this->since();
 
         try {
             $records = $this->syncRecords($since);
@@ -69,6 +73,10 @@ class WooSyncService
         $this->putState('last_sync_status', 'ok');
         $this->putState('last_sync_error', null);
         $this->putState('last_sync_rows', (string) ($records + $changes));
+
+        if ($since === null && $requested) {
+            DB::table('sync_state')->where('key', self::FULL_SYNC_REQUESTED)->delete();
+        }
 
         return ['records' => $records, 'changes' => $changes, 'since' => $since, 'synced_at' => $startedAt];
     }
@@ -255,6 +263,14 @@ class WooSyncService
     }
 
     private ?WooApiSource $apiSource = null;
+
+    /** sync_state key: set (by a migration) to make the next sync a full read. */
+    public const FULL_SYNC_REQUESTED = 'full_sync_requested';
+
+    private function fullSyncRequested(): bool
+    {
+        return DB::table('sync_state')->where('key', self::FULL_SYNC_REQUESTED)->exists();
+    }
 
     /** When to read from: the last sync, less a small overlap. Null = read everything. */
     private function since(): ?string
