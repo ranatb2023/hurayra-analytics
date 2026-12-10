@@ -32,6 +32,7 @@ Route::get('/api/metrics/churned-subscriptions', [MetricsController::class, 'chu
 Route::get('/api/metrics/churned-subscriptions/export', [MetricsController::class, 'churnedSubscriptionsExport'])->name('metrics.churned_subscriptions.export');
 Route::get('/api/metrics/one-time-to-subscription', [MetricsController::class, 'oneTimeToSubscription'])->name('metrics.one_time_to_subscription');
 Route::get('/api/metrics/one-time-to-subscription/export', [MetricsController::class, 'oneTimeToSubscriptionExport'])->name('metrics.one_time_to_subscription.export');
+Route::get('/api/metrics/trial-packs', [MetricsController::class, 'trialPacks'])->name('metrics.trial_packs');
 Route::get('/api/metrics/export', [MetricsController::class, 'export'])->name('metrics.export');
 Route::get('/report/client', [MetricsController::class, 'clientReport'])->name('report.client');
 

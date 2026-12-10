@@ -15,14 +15,6 @@ export default (config = {}) => ({
     to: '',
     compare: false,
     strict: false,
-    // Orders filter: '' = all, 'normal', or 'trial' (trial packs and the
-    // subscriptions they started). Offered only once some order is flagged
-    // trial_pack (or a trial price is set); kept in ?orders= so a refresh or
-    // shared link keeps it.
-    orderType: (() => {
-        const wanted = new URLSearchParams(window.location.search).get('orders');
-        return config.trialAvailable && ['normal', 'trial'].includes(wanted) ? wanted : '';
-    })(),
     trendMetric: 'new_subscribers',
     trendType: 'line',
     trendBreakdown: '',   // '' = one line; otherwise an attribution column
@@ -85,6 +77,17 @@ export default (config = {}) => ({
     // On-hold drill-down: who is paused at the period end, and why.
     onHold: { open: false, loaded: false, loading: false, error: null, rows: [], filter: 'all', asOf: '' },
 
+    // Trial packs for the period: what sold and what became of it. Shaped,
+    // not null, so the panels can render before the first answer.
+    trials: {
+        loading: false, error: null, available: !!config.trialAvailable,
+        sold: { orders: 0, revenue: 0, with_subscription: 0, one_off: 0 },
+        started: { total: 0, converted: 0, awaiting: 0, cancelled_before_paying: 0, conversion_rate: null },
+        converted_in_period: 0,
+        book: { new_subscribers: 0, subscribers_active: 0, paying_subscribers: 0, mrr: 0, churned: 0, churn_rate: null },
+        rows: [], filter: 'all', shown: 25,
+    },
+
     // One-time buyers who later subscribed (lifetime, independent of the filter).
     upsell: { rows: [], summary: {}, total: 0 },
     upsellLoading: false,
@@ -114,16 +117,6 @@ export default (config = {}) => ({
         // Month/year drive several granularities; clamp the week then refresh once.
         this.$watch('month', () => { this.clampWeek(); this.apply(); });
         this.$watch('year', () => { this.clampWeek(); this.apply(); });
-        // Every panel follows the Orders filter, the "as of today" lists too.
-        this.$watch('orderType', (t) => {
-            const url = new URL(window.location.href);
-            if (t) url.searchParams.set('orders', t); else url.searchParams.delete('orders');
-            window.history.replaceState(null, '', url);
-            this.apply();
-            this.fetchSparklines();
-            this.fetchRenewals();
-            this.fetchAudience();
-        });
         this.$watch('view', (v) => {
             this.renderChartsFor(v);
             // Keep ?view= in the address bar so refresh and shared links land
@@ -229,21 +222,7 @@ export default (config = {}) => ({
         if (this.granularity === 'custom') { p.set('from', this.from); p.set('to', this.to); }
         if (this.compare) p.set('compare', '1');
         if (this.strict) p.set('strict', '1');
-        if (this.orderType) p.set('order_type', this.orderType);
         return p;
-    },
-
-    /** `&order_type=…` for the endpoints that take no period, or '' for all orders. */
-    orderTypeQuery() {
-        return this.orderType ? `&order_type=${this.orderType}` : '';
-    },
-
-    orderTypeOptions() {
-        return [
-            { value: '', label: 'All orders' },
-            { value: 'normal', label: 'Normal orders' },
-            { value: 'trial', label: 'Trial packs' },
-        ];
     },
 
     /** Called by the "Apply" button and toggles. */
@@ -279,6 +258,7 @@ export default (config = {}) => ({
         this.fetchChurn();
         this.fetchTopCustomers();
         this.fetchUpsell();
+        this.fetchTrials();
 
         try {
             await Promise.all([this.fetchSummary(), this.fetchTrend()]);
@@ -288,6 +268,45 @@ export default (config = {}) => ({
         } finally {
             this.loading = false;
         }
+    },
+
+    async fetchTrials() {
+        if (!this.trials.available) return;
+        this.trials.loading = true;
+        this.trials.error = null;
+        try {
+            const res = await fetch(`/api/metrics/trial-packs?${this.periodQuery()}`, { headers: { Accept: 'application/json' } });
+            if (!res.ok) throw new Error(`Could not load trial packs (HTTP ${res.status}).`);
+            const d = await res.json();
+            this.trials = { ...this.trials, available: d.available, sold: d.sold, started: d.started,
+                converted_in_period: d.converted_in_period, book: d.book, rows: d.rows ?? [], shown: 25 };
+        } catch (e) {
+            // Never leave last period's trial figures under this period's label.
+            this.trials = { ...this.trials, error: e.message, rows: [],
+                sold: { orders: 0, revenue: 0, with_subscription: 0, one_off: 0 } };
+        } finally {
+            this.trials.loading = false;
+        }
+    },
+
+    /** Share of the period's new subscribers who started on a trial pack. */
+    trialShareOfNew() {
+        const all = Number(this.metrics?.new_subscribers ?? 0);
+        return all > 0 ? Math.round(this.trials.book.new_subscribers / all * 1000) / 10 : null;
+    },
+
+    trialRows() {
+        const f = this.trials.filter;
+        return f === 'all' ? this.trials.rows : this.trials.rows.filter((r) => r.outcome === f);
+    },
+
+    trialOutcomeLabel(o) {
+        return { converted: 'Paid a renewal', awaiting: 'Awaiting 1st renewal', cancelled_before_paying: 'Cancelled before paying' }[o] ?? o;
+    },
+
+    trialOutcomeClass(o) {
+        return { converted: 'bg-emerald-50 text-emerald-700', awaiting: 'bg-amber-50 text-amber-700',
+            cancelled_before_paying: 'bg-rose-50 text-rose-700' }[o] ?? 'bg-slate-50 text-slate-600';
     },
 
     /** The filter bar's period alone (no compare/strict), for the table endpoints. */
@@ -325,7 +344,7 @@ export default (config = {}) => ({
 
     async fetchSparklines() {
         try {
-            const res = await fetch(`/api/metrics/sparklines?granularity=month${this.orderTypeQuery()}`, { headers: { Accept: 'application/json' } });
+            const res = await fetch('/api/metrics/sparklines?granularity=month', { headers: { Accept: 'application/json' } });
             if (res.ok) this.sparks = await res.json();
         } catch (_) { /* sparklines are non-critical */ }
     },
@@ -383,7 +402,7 @@ export default (config = {}) => ({
         if (days) this.renewals.days = days;
         this.renewals.loading = true;
         try {
-            const res = await fetch(`/api/metrics/renewals?days=${this.renewals.days}${this.orderTypeQuery()}`,
+            const res = await fetch(`/api/metrics/renewals?days=${this.renewals.days}`,
                 { headers: { Accept: 'application/json' } });
             if (res.ok) {
                 const d = await res.json();
@@ -398,7 +417,7 @@ export default (config = {}) => ({
         if (key) this.audience.key = key;
         this.audience.loading = true;
         try {
-            const res = await fetch(`/api/metrics/audience?audience=${this.audience.key}${this.orderTypeQuery()}`,
+            const res = await fetch(`/api/metrics/audience?audience=${this.audience.key}`,
                 { headers: { Accept: 'application/json' } });
             if (res.ok) {
                 const d = await res.json();
@@ -409,7 +428,7 @@ export default (config = {}) => ({
     },
 
     audienceExportHref() {
-        return `/api/metrics/audience/export?audience=${this.audience.key}${this.orderTypeQuery()}`;
+        return `/api/metrics/audience/export?audience=${this.audience.key}`;
     },
 
     /**
@@ -431,7 +450,7 @@ export default (config = {}) => ({
     },
 
     renewalsExportHref() {
-        return `/api/metrics/renewals/export?days=${this.renewals.days}${this.orderTypeQuery()}`;
+        return `/api/metrics/renewals/export?days=${this.renewals.days}`;
     },
 
     async fetchCohortValue() {
@@ -934,7 +953,6 @@ export default (config = {}) => ({
             p.set('to', window[1]);
         }
         if (this.trendBreakdown) p.set('breakdown', this.trendBreakdown);
-        if (this.orderType) p.set('order_type', this.orderType);
         const res = await fetch(`/api/metrics/trend?${p.toString()}`, {
             headers: { Accept: 'application/json' },
         });

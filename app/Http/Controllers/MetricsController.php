@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\MetricsService;
+use App\Services\TrialPackService;
 use App\Support\Clock;
 use App\Support\Period;
 use App\Support\PeriodResolver;
@@ -97,6 +98,14 @@ class MetricsController extends Controller
             'generatedAt' => now(),
             'orderType' => $this->metrics()->orderType(),
         ]);
+    }
+
+    /** AJAX endpoint: trial packs sold in the period, and what became of them. */
+    public function trialPacks(Request $request, TrialPackService $trials): JsonResponse
+    {
+        $period = $this->resolver->resolve($this->validateFilter($request));
+
+        return response()->json($trials->forPeriod($period->start, $period->end) + ['period' => $period->toArray()]);
     }
 
     /** AJAX endpoint: lifetime top customers by completed spend. */
