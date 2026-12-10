@@ -64,6 +64,9 @@
             </div>
             <div class="text-right text-sm">
                 <p class="font-semibold text-slate-800">{{ $period->label }}</p>
+                @if ($orderType)
+                    <p class="text-xs font-semibold text-amber-700">{{ $orderType === 'trial' ? 'Trial packs only' : 'Normal orders only (trial packs excluded)' }}</p>
+                @endif
                 <p class="text-slate-400">Generated {{ \App\Support\Clock::now()->format('j M Y') }}</p>
             </div>
         </div>

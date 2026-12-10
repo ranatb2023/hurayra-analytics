@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Record;
 use App\Support\Clock;
+use App\Support\OrderType;
 use App\Support\Period;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
@@ -139,10 +140,40 @@ class MetricsService
     /** @var array<int, true>|null memo for planSwitches() */
     private ?array $planSwitchMemo = null;
 
+    /** 'trial', 'normal', or null for all orders; see {@see forOrderType()}. */
+    private ?string $orderType = null;
+
     public function __construct(?DataFreshness $freshness = null)
     {
         $this->freshness = $freshness ?? new DataFreshness;
     }
+
+    /**
+     * The same metrics over trial-pack or normal orders only ({@see OrderType}),
+     * or over everything for null. Unknown values, and any type while no trial
+     * limit is configured, mean everything.
+     */
+    public function forOrderType(?string $type): static
+    {
+        $clone = clone $this;
+        $clone->orderType = OrderType::normalise($type);
+        $clone->planSwitchMemo = null;
+
+        return $clone;
+    }
+
+    /** The order type this instance reads: 'trial', 'normal', or null for all. */
+    public function orderType(): ?string
+    {
+        return $this->orderType;
+    }
+
+    /** `records`, narrowed to {@see $orderType}. Every metric reads through this. */
+    private function records(string $alias = 'records'): Builder
+    {
+        return OrderType::table($this->orderType, $alias);
+    }
+
 
     /**
      * {@see DataFreshness::asOf()} as a GMT string: the latest instant any
@@ -483,7 +514,7 @@ class MetricsService
     /** Customers whose first-ever paid order falls inside the window (new acquisitions). */
     private function newCustomerCount(string $start, string $end): int
     {
-        $firsts = DB::table('records')
+        $firsts = $this->records()
             ->where('record_type', 'shop_order')
             ->whereIn('status', Record::PAID_STATUSES)
             ->whereNotNull('customer_id')
@@ -505,7 +536,7 @@ class MetricsService
      */
     public function topCustomers(int $limit = 10, ?string $start = null, ?string $end = null): array
     {
-        return DB::table('records')
+        return $this->records()
             ->where('record_type', 'shop_order')
             ->whereIn('status', Record::PAID_STATUSES)
             ->whereNotNull('customer_id')
@@ -542,7 +573,7 @@ class MetricsService
 
         $bucket = $this->bucketExpression($granularity);
 
-        $query = DB::table('records')
+        $query = $this->records()
             ->selectRaw("{$bucket} as bucket")
             // Ranks the segments of a split. Every metric has one, including
             // the ratios, whose own value says nothing about size.
@@ -802,7 +833,7 @@ class MetricsService
         }
 
         // Never paid: an ended one of these is a failed sign-up, not real churn.
-        $paidSubs = array_flip(DB::table('records')
+        $paidSubs = array_flip($this->records()
             ->where('record_type', 'shop_order')
             ->whereIn('status', Record::PAID_STATUSES)
             ->whereNotNull('subscription_id')
@@ -1255,7 +1286,7 @@ class MetricsService
     {
         $payments = [];
 
-        foreach (DB::table('records')
+        foreach ($this->records()
             ->where('record_type', 'shop_order')
             ->whereIn('status', Record::PAID_STATUSES)
             ->whereNotNull('subscription_id')
@@ -1325,7 +1356,7 @@ class MetricsService
         // Payments per subscription: the parent order plus every completed
         // renewal. Counting renewals alone would report every one-payment
         // subscriber as having never paid at all.
-        $paid = DB::table('records')
+        $paid = $this->records()
             ->where('record_type', 'shop_order')
             ->whereIn('status', Record::PAID_STATUSES)
             ->whereNotNull('subscription_id')
@@ -1340,7 +1371,7 @@ class MetricsService
 
         // The product lives on the orders, not the subscription row: fall
         // back to the parent order's product, or every sub reads "(none)".
-        $parentProduct = DB::table('records')
+        $parentProduct = $this->records()
             ->where('record_type', 'shop_order')
             ->where('order_relationship', 'parent')
             ->whereNotNull('subscription_id')
@@ -1350,7 +1381,7 @@ class MetricsService
 
         $segmentExpr = $column === 'primary_product' ? 'COALESCE(s.primary_product, pp.product)' : 's.'.$column;
 
-        $perSub = DB::table('records as s')
+        $perSub = $this->records('s')
             ->leftJoinSub($paid, 'p', 'p.subscription_id', '=', 's.id')
             ->when($column === 'primary_product', fn (Builder $q) => $q->leftJoinSub($parentProduct, 'pp', 'pp.subscription_id', '=', 's.id'))
             ->where('s.record_type', 'shop_subscription')
@@ -1549,7 +1580,7 @@ class MetricsService
         $channels = app(ChannelResolver::class);
         $out = [];
 
-        foreach (DB::table('records')
+        foreach ($this->records()
             ->whereIn('record_type', ['shop_subscription', 'shop_order'])
             ->selectRaw('record_type, utm_source, utm_medium, attribution_type, COUNT(*) as n')
             ->groupBy('record_type', 'utm_source', 'utm_medium', 'attribution_type')
@@ -1721,7 +1752,7 @@ class MetricsService
             ->get();
 
         // The product sits on the orders, not the subscription row.
-        $product = DB::table('records')
+        $product = $this->records()
             ->where('record_type', 'shop_order')
             ->whereIn('status', Record::ORDER_STATUSES)
             ->whereNotNull('subscription_id')
@@ -1808,7 +1839,7 @@ class MetricsService
             ->whereNotNull('billing_email')
             ->selectRaw("{$key} as ckey");
 
-        $rows = DB::table('records')
+        $rows = $this->records()
             ->where('record_type', 'shop_order')
             ->whereIn('status', Record::PAID_STATUSES)
             ->where('order_relationship', 'one_time')
@@ -1877,7 +1908,7 @@ class MetricsService
     {
         $out = [];
 
-        foreach (DB::table('records')
+        foreach ($this->records()
             ->where('record_type', 'shop_order')
             ->whereIn('status', Record::PAID_STATUSES)
             ->whereNotNull('subscription_id')
@@ -1948,14 +1979,14 @@ class MetricsService
         $asOf = $this->asOfGmt();
         $book = $this->lifecycleSubs();
 
-        $paid = DB::table('records')
+        $paid = $this->records()
             ->where('record_type', 'shop_order')
             ->whereIn('status', Record::PAID_STATUSES)
             ->whereNotNull('subscription_id')
             ->selectRaw('subscription_id, COUNT(*) as payments, MAX(total_amount) as amount')
             ->groupBy('subscription_id');
 
-        $all = DB::table('records as s')
+        $all = $this->records('s')
             ->leftJoinSub($paid, 'p', 'p.subscription_id', '=', 's.id')
             ->where('s.record_type', 'shop_subscription')
             ->whereNotIn('s.status', self::TERMINAL)
@@ -2033,7 +2064,7 @@ class MetricsService
         }
 
         $paid = [];
-        foreach (DB::table('records')
+        foreach ($this->records()
             ->where('record_type', 'shop_order')
             ->whereIn('status', Record::PAID_STATUSES)
             ->whereIn('subscription_id', array_keys($onHold))
@@ -2043,7 +2074,7 @@ class MetricsService
             $paid[(int) $p->subscription_id] = $p;
         }
 
-        $details = DB::table('records')
+        $details = $this->records()
             ->whereIn('id', array_keys($onHold))
             ->get(['id', 'billing_email', 'customer_id', 'utm_source', 'next_payment_at', 'billing_period', 'billing_interval'])
             ->keyBy('id');
@@ -2125,7 +2156,7 @@ class MetricsService
     {
         $spend = [];
 
-        foreach (DB::table('records')
+        foreach ($this->records()
             ->where('record_type', 'shop_order')
             ->whereIn('status', Record::PAID_STATUSES)
             ->whereNotNull('subscription_id')
@@ -2355,7 +2386,7 @@ class MetricsService
 
         $counts = []; // 'Y-m' => [offset => distinct subs]
         $seen = [];
-        foreach (DB::table('records')
+        foreach ($this->records()
             ->where('record_type', 'shop_order')
             ->whereIn('status', Record::PAID_STATUSES)
             ->whereNotNull('subscription_id')
@@ -2420,7 +2451,7 @@ class MetricsService
         // One-time orders, aggregated per customer. The key is computed in a
         // derived table so the GROUP BY is on a plain column — grouping by the
         // raw expression trips MySQL's ONLY_FULL_GROUP_BY.
-        $oneTimeRows = DB::table('records')
+        $oneTimeRows = $this->records()
             ->where('record_type', 'shop_order')
             ->whereIn('status', Record::ORDER_STATUSES)
             ->where('order_relationship', 'one_time')
@@ -2442,7 +2473,7 @@ class MetricsService
         // alphabetically last source the customer ever used, not the one that
         // brought them in. So the rows are read oldest-first and the first of
         // each bucket is kept.
-        $firstOneTimeOrder = DB::table('records')
+        $firstOneTimeOrder = $this->records()
             ->where('record_type', 'shop_order')
             ->whereIn('status', Record::ORDER_STATUSES)
             ->where('order_relationship', 'one_time')
@@ -2458,7 +2489,7 @@ class MetricsService
         // Every subscription row, oldest first, bucketed per customer — we need
         // the individual sign-up dates, not an aggregate, to pick the first
         // subscription that follows the one-time order.
-        $subs = DB::table('records')
+        $subs = $this->records()
             ->where('record_type', 'shop_subscription')
             ->whereNotNull('date_created_gmt')
             ->whereRaw("({$key}) IS NOT NULL")
@@ -2468,7 +2499,7 @@ class MetricsService
             ->groupBy('ckey');
 
         // Lifetime subscription revenue (completed parent + renewal orders).
-        $subOrderRows = DB::table('records')
+        $subOrderRows = $this->records()
             ->where('record_type', 'shop_order')
             ->whereIn('order_relationship', self::SUBSCRIPTION_PURCHASE_RELS)
             ->whereIn('status', Record::PAID_STATUSES)
@@ -2631,7 +2662,7 @@ class MetricsService
 
     private function subscriptions(): Builder
     {
-        return DB::table('records')->where('record_type', 'shop_subscription');
+        return $this->records()->where('record_type', 'shop_subscription');
     }
 
     /**
@@ -2649,7 +2680,7 @@ class MetricsService
      */
     private function ordersInWindow(string $start, string $end): Builder
     {
-        return DB::table('records')
+        return $this->records()
             ->where('record_type', 'shop_order')
             ->whereIn('status', Record::ORDER_STATUSES)
             ->where('date_created_gmt', '>=', $start)
@@ -2669,7 +2700,7 @@ class MetricsService
     {
         $known = array_merge(Record::ORDER_STATUSES, Record::EXCLUDED_ORDER_STATUSES);
 
-        return DB::table('records')
+        return $this->records()
             ->where('record_type', 'shop_order')
             ->whereNotIn('status', $known)
             ->where('date_created_gmt', '>=', $start)
@@ -2723,8 +2754,8 @@ class MetricsService
         $timelines = $this->statusTimelines();
         $estimated = $this->holdStarts();
 
-        $subs = DB::table('records')->whereIn('id', $ids)->get(['id', 'billing_email', 'total_amount', 'billing_period', 'billing_interval'])->keyBy('id');
-        $lastPaid = DB::table('records')
+        $subs = $this->records()->whereIn('id', $ids)->get(['id', 'billing_email', 'total_amount', 'billing_period', 'billing_interval'])->keyBy('id');
+        $lastPaid = $this->records()
             ->where('record_type', 'shop_order')
             ->whereIn('status', Record::PAID_STATUSES)
             ->whereIn('subscription_id', $ids)
@@ -2817,7 +2848,7 @@ class MetricsService
         $untagged = array_values(array_diff($ids, array_keys($out)));
 
         if ($untagged !== []) {
-            $orders = DB::table('records')
+            $orders = $this->records()
                 ->where('record_type', 'shop_order')
                 ->whereIn('subscription_id', $untagged)
                 ->whereNotNull('date_created_gmt')
@@ -2869,7 +2900,7 @@ class MetricsService
      */
     private function subscriptionLifecycle(): Builder
     {
-        $lastOrder = DB::table('records')
+        $lastOrder = $this->records()
             ->where('record_type', 'shop_order')
             ->whereIn('status', Record::ORDER_STATUSES)
             ->whereNotNull('subscription_id')
@@ -2877,7 +2908,7 @@ class MetricsService
             ->selectRaw('subscription_id, MAX(date_created_gmt) as last_order_at')
             ->groupBy('subscription_id');
 
-        return DB::table('records as s')
+        return $this->records('s')
             ->leftJoinSub($lastOrder, 'lo', 'lo.subscription_id', '=', 's.id')
             ->where('s.record_type', 'shop_subscription');
     }
@@ -3062,7 +3093,7 @@ class MetricsService
      */
     public function holdStarts(): array
     {
-        $lastPaid = DB::table('records')
+        $lastPaid = $this->records()
             ->where('record_type', 'shop_order')
             ->whereIn('status', Record::PAID_STATUSES)
             ->whereNotNull('subscription_id')
@@ -3070,7 +3101,7 @@ class MetricsService
             ->selectRaw('subscription_id, MAX(date_created_gmt) as last_paid_at')
             ->groupBy('subscription_id');
 
-        $rows = DB::table('records as s')
+        $rows = $this->records('s')
             ->leftJoinSub($lastPaid, 'lp', 'lp.subscription_id', '=', 's.id')
             ->where('s.record_type', 'shop_subscription')
             ->where('s.status', 'on-hold')
@@ -3145,7 +3176,7 @@ class MetricsService
             ->whereRaw($this->effectiveEndExpr().' >= ?', [$start])
             ->whereRaw($this->effectiveEndExpr().' < ?', [$end])
             ->whereNotExists(function (Builder $q) {
-                $q->from('records as paid')
+                OrderType::from($q, $this->orderType, 'paid')
                     ->whereColumn('paid.subscription_id', 's.id')
                     ->where('paid.record_type', 'shop_order')
                     ->whereIn('paid.status', Record::PAID_STATUSES)
@@ -3174,7 +3205,7 @@ class MetricsService
     {
         $at = CarbonImmutable::parse($end);
 
-        $lastPaid = DB::table('records')
+        $lastPaid = $this->records()
             ->where('record_type', 'shop_order')
             ->whereIn('status', Record::PAID_STATUSES)
             ->whereNotNull('subscription_id')
@@ -3182,7 +3213,7 @@ class MetricsService
             ->selectRaw('subscription_id, MAX(date_created_gmt) as last_paid_at')
             ->groupBy('subscription_id');
 
-        $rows = DB::table('records as s')
+        $rows = $this->records('s')
             ->leftJoinSub($lastPaid, 'lp', 'lp.subscription_id', '=', 's.id')
             ->where('s.record_type', 'shop_subscription')
             ->where('s.status', 'on-hold')
@@ -3497,7 +3528,7 @@ class MetricsService
         $out = [];
 
         foreach (array_chunk($ids, 1000) as $chunk) {
-            $orders = DB::table('records')
+            $orders = $this->records()
                 ->where('record_type', 'shop_order')
                 ->whereIn('status', Record::PAID_STATUSES)
                 ->whereIn('subscription_id', $chunk)
@@ -3635,7 +3666,7 @@ class MetricsService
     {
         $end = $this->capAtAsOf($end);
 
-        $orders = DB::table('records')
+        $orders = $this->records()
             ->where('record_type', 'shop_order')
             ->whereIn('status', Record::ORDER_STATUSES)
             ->whereNotNull('subscription_id')
@@ -3811,7 +3842,7 @@ class MetricsService
         $out = [];
 
         // Ascending, so the last write per subscription is the newest order.
-        $orders = DB::table('records')
+        $orders = $this->records()
             ->where('record_type', 'shop_order')
             ->whereIn('status', Record::PAID_STATUSES)
             ->whereIn('subscription_id', $ids)
@@ -3993,7 +4024,7 @@ class MetricsService
     private function completedLinkedOrder(): \Closure
     {
         return function (Builder $q) {
-            $q->from('records as linked_order')
+            OrderType::from($q, $this->orderType, 'linked_order')
                 ->whereColumn('linked_order.subscription_id', 'records.id')
                 ->where('linked_order.record_type', 'shop_order')
                 ->whereIn('linked_order.status', Record::PAID_STATUSES)

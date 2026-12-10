@@ -5,6 +5,12 @@ All notable changes to Hurayra Analytics. One entry per audit task
 
 ## Unreleased
 
+### Trial packs vs normal orders (2026-12-10)
+- New **Orders** filter in the top bar: All orders / Normal orders / Trial packs. Every card, chart, table, list, CSV and the client report follow it (`order_type=trial|normal` on every `/api/metrics/*` route).
+- A trial pack is an order WooCommerce flagged with the `trial_pack` meta field (on the order or a line item; written once the order completes), stored as `records.trial_pack` by both sync paths and an optional CSV column. Optionally, `TRIAL_MAX_TOTAL` also counts any order at or under that total (GBP, gross).
+- A subscription whose parent order was a trial pack is a trial subscription, and its renewals go with it, so churn, LTV and retention stay whole for each group. Trial + normal add up to all.
+- Shown once some order is flagged (or a limit is set) (`App\Support\OrderType`). Orders synced earlier need `php artisan woo:sync --full` to pick up the flag.
+
 ### QA pass (2026-11-23)
 Definitions (agreed with the client):
 - **Paid = completed + processing** (`Record::PAID_STATUSES`): revenue, AOV, customers, "has paid", failed sign-ups, LTV and renewal success all use it. "New (not completed)" is now "Not paid" (strict = pending only).

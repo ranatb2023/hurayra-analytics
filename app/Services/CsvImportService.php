@@ -247,7 +247,10 @@ class CsvImportService
                 : null,
             'created_at' => $now,
             'updated_at' => $now,
-        ] + $this->attributionFrom($index, $get);
+        ] + $this->attributionFrom($index, $get)
+            // Optional: only a file that has the column may set (or clear) it,
+            // so re-importing an older export cannot wipe synced flags.
+            + (isset($index['trial_pack']) ? ['trial_pack' => Record::isTrialPackValue($get('trial_pack'))] : []);
     }
 
     /**

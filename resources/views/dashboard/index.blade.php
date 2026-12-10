@@ -168,19 +168,32 @@
 {{-- Block form, not @section(name, value): the inline form compiles its second
      argument as a PHP string, so the {{ }} echoes inside it never run. Js::from
      escapes for an HTML attribute, so this is safe inside x-data="…". --}}
-@section('app_data')dashboard({ defaultYear: {{ (int) $years[0] }}, trendMetrics: {{ \Illuminate\Support\Js::from($trendMetrics) }}, segmentDimensions: {{ \Illuminate\Support\Js::from($segmentDimensions) }}, years: {{ \Illuminate\Support\Js::from($years) }}, directions: {{ \Illuminate\Support\Js::from($directions) }} })@endsection
+@section('app_data')dashboard({ defaultYear: {{ (int) $years[0] }}, trendMetrics: {{ \Illuminate\Support\Js::from($trendMetrics) }}, segmentDimensions: {{ \Illuminate\Support\Js::from($segmentDimensions) }}, years: {{ \Illuminate\Support\Js::from($years) }}, directions: {{ \Illuminate\Support\Js::from($directions) }}, trialAvailable: {{ \Illuminate\Support\Js::from($trialAvailable) }}, trialMaxTotal: {{ \Illuminate\Support\Js::from($trialMaxTotal) }} })@endsection
 
 @section('topbar')
     <div class="min-w-0 flex-1">
         <h1 class="truncate text-base font-bold tracking-tight text-slate-900" x-text="viewLabel()"></h1>
         <p class="truncate text-xs text-slate-500">
             <span x-text="periodLabel || '…'"></span>
+            <span x-show="orderType" x-cloak class="font-semibold text-amber-700"
+                  x-text="orderType === 'trial' ? '· trial packs only' : '· normal orders only'"></span>
             <span x-show="loading" x-cloak class="text-slate-400">· updating…</span>
         </p>
     </div>
 
     {{-- The period filter belongs in the chrome: it applies to every view. --}}
     <div class="flex shrink-0 items-center gap-2">
+        {{-- Trial packs vs normal orders: every panel follows it. Hidden until
+             some order carries the trial_pack flag (or TRIAL_MAX_TOTAL is set). --}}
+        @if ($trialAvailable)
+            <div title="A trial pack is an order WooCommerce marked with the trial_pack field{{ $trialMaxTotal !== null ? ', or one of £'.number_format($trialMaxTotal, 2).' or less' : '' }}. A subscription started with one counts as trial, renewals included.">
+                @include('dashboard.partials.dropdown', [
+                    'id' => 'orderType', 'model' => 'orderType', 'options' => 'orderTypeOptions()',
+                    'width' => 'w-44', 'compact' => true,
+                ])
+            </div>
+        @endif
+
         <div class="hidden items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5 sm:flex">
             @foreach (['week' => 'W', 'month' => 'M', 'year' => 'Y', 'custom' => 'Range'] as $g => $short)
                 <button type="button" @click="granularity = '{{ $g }}'"

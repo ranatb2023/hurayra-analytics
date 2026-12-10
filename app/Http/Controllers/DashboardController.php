@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Record;
 use App\Services\MetricsService;
 use App\Support\Clock;
+use App\Support\OrderType;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
@@ -21,6 +22,8 @@ class DashboardController extends Controller
                 ->values(),
             'segmentDimensions' => MetricsService::SEGMENT_DIMENSIONS,
             'years' => $this->availableYears(),
+            'trialAvailable' => OrderType::available(),
+            'trialMaxTotal' => OrderType::maxTotal(),
         ]);
     }
 

@@ -94,7 +94,10 @@ SELECT
     st.shipping_total                               AS shipping_amount,
 
     -- 7. Refunds (negative in the source; reported positive) -----------------
-    COALESCE(-rf.refunded, 0)                       AS refunded_amount
+    COALESCE(-rf.refunded, 0)                       AS refunded_amount,
+
+    -- 8. Trial pack: the `trial_pack` meta on the order or a line item ------
+    CASE WHEN tp.order_id IS NOT NULL THEN 1 ELSE 0 END AS trial_pack
 
 FROM wp_wc_orders o
 
@@ -175,6 +178,20 @@ LEFT JOIN (
     WHERE type = 'shop_order_refund'
     GROUP BY parent_order_id
 ) rf ON rf.parent_order_id = o.id
+
+-- Trial pack flag, one row per flagged order. Written once the order
+-- completes; any value but an explicit "no" counts.
+LEFT JOIN (
+    SELECT order_id FROM wp_wc_orders_meta
+    WHERE meta_key IN ('trial_pack', '_trial_pack')
+      AND LOWER(TRIM(meta_value)) NOT IN ('', '0', 'no', 'false', 'off')
+    UNION
+    SELECT oi.order_id
+    FROM wp_woocommerce_order_items oi
+    JOIN wp_woocommerce_order_itemmeta im ON im.order_item_id = oi.order_item_id
+    WHERE im.meta_key IN ('trial_pack', '_trial_pack')
+      AND LOWER(TRIM(im.meta_value)) NOT IN ('', '0', 'no', 'false', 'off')
+) tp ON tp.order_id = o.id
 
 WHERE o.type IN ('shop_order', 'shop_subscription')
 ORDER BY o.date_created_gmt;

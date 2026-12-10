@@ -15,6 +15,14 @@ export default (config = {}) => ({
     to: '',
     compare: false,
     strict: false,
+    // Orders filter: '' = all, 'normal', or 'trial' (trial packs and the
+    // subscriptions they started). Offered only once some order is flagged
+    // trial_pack (or a trial price is set); kept in ?orders= so a refresh or
+    // shared link keeps it.
+    orderType: (() => {
+        const wanted = new URLSearchParams(window.location.search).get('orders');
+        return config.trialAvailable && ['normal', 'trial'].includes(wanted) ? wanted : '';
+    })(),
     trendMetric: 'new_subscribers',
     trendType: 'line',
     trendBreakdown: '',   // '' = one line; otherwise an attribution column
@@ -106,6 +114,16 @@ export default (config = {}) => ({
         // Month/year drive several granularities; clamp the week then refresh once.
         this.$watch('month', () => { this.clampWeek(); this.apply(); });
         this.$watch('year', () => { this.clampWeek(); this.apply(); });
+        // Every panel follows the Orders filter, the "as of today" lists too.
+        this.$watch('orderType', (t) => {
+            const url = new URL(window.location.href);
+            if (t) url.searchParams.set('orders', t); else url.searchParams.delete('orders');
+            window.history.replaceState(null, '', url);
+            this.apply();
+            this.fetchSparklines();
+            this.fetchRenewals();
+            this.fetchAudience();
+        });
         this.$watch('view', (v) => {
             this.renderChartsFor(v);
             // Keep ?view= in the address bar so refresh and shared links land
@@ -211,7 +229,21 @@ export default (config = {}) => ({
         if (this.granularity === 'custom') { p.set('from', this.from); p.set('to', this.to); }
         if (this.compare) p.set('compare', '1');
         if (this.strict) p.set('strict', '1');
+        if (this.orderType) p.set('order_type', this.orderType);
         return p;
+    },
+
+    /** `&order_type=…` for the endpoints that take no period, or '' for all orders. */
+    orderTypeQuery() {
+        return this.orderType ? `&order_type=${this.orderType}` : '';
+    },
+
+    orderTypeOptions() {
+        return [
+            { value: '', label: 'All orders' },
+            { value: 'normal', label: 'Normal orders' },
+            { value: 'trial', label: 'Trial packs' },
+        ];
     },
 
     /** Called by the "Apply" button and toggles. */
@@ -293,7 +325,7 @@ export default (config = {}) => ({
 
     async fetchSparklines() {
         try {
-            const res = await fetch('/api/metrics/sparklines?granularity=month', { headers: { Accept: 'application/json' } });
+            const res = await fetch(`/api/metrics/sparklines?granularity=month${this.orderTypeQuery()}`, { headers: { Accept: 'application/json' } });
             if (res.ok) this.sparks = await res.json();
         } catch (_) { /* sparklines are non-critical */ }
     },
@@ -351,7 +383,7 @@ export default (config = {}) => ({
         if (days) this.renewals.days = days;
         this.renewals.loading = true;
         try {
-            const res = await fetch(`/api/metrics/renewals?days=${this.renewals.days}`,
+            const res = await fetch(`/api/metrics/renewals?days=${this.renewals.days}${this.orderTypeQuery()}`,
                 { headers: { Accept: 'application/json' } });
             if (res.ok) {
                 const d = await res.json();
@@ -366,7 +398,7 @@ export default (config = {}) => ({
         if (key) this.audience.key = key;
         this.audience.loading = true;
         try {
-            const res = await fetch(`/api/metrics/audience?audience=${this.audience.key}`,
+            const res = await fetch(`/api/metrics/audience?audience=${this.audience.key}${this.orderTypeQuery()}`,
                 { headers: { Accept: 'application/json' } });
             if (res.ok) {
                 const d = await res.json();
@@ -377,7 +409,7 @@ export default (config = {}) => ({
     },
 
     audienceExportHref() {
-        return `/api/metrics/audience/export?audience=${this.audience.key}`;
+        return `/api/metrics/audience/export?audience=${this.audience.key}${this.orderTypeQuery()}`;
     },
 
     /**
@@ -399,7 +431,7 @@ export default (config = {}) => ({
     },
 
     renewalsExportHref() {
-        return `/api/metrics/renewals/export?days=${this.renewals.days}`;
+        return `/api/metrics/renewals/export?days=${this.renewals.days}${this.orderTypeQuery()}`;
     },
 
     async fetchCohortValue() {
@@ -902,6 +934,7 @@ export default (config = {}) => ({
             p.set('to', window[1]);
         }
         if (this.trendBreakdown) p.set('breakdown', this.trendBreakdown);
+        if (this.orderType) p.set('order_type', this.orderType);
         const res = await fetch(`/api/metrics/trend?${p.toString()}`, {
             headers: { Accept: 'application/json' },
         });

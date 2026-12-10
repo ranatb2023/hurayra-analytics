@@ -14,10 +14,29 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class MetricsController extends Controller
 {
+    /** @var array<string, MetricsService> one per order type, see {@see metrics()} */
+    private array $scoped = [];
+
     public function __construct(
-        private readonly MetricsService $metrics,
+        private readonly MetricsService $allOrders,
         private readonly PeriodResolver $resolver,
     ) {}
+
+    /**
+     * The metrics for this request's Orders filter: `order_type` = trial |
+     * normal narrows every endpoint to that kind of order; absent means all.
+     *
+     * Read per call, not in the constructor: the router keeps one controller
+     * instance per route, so a constructor-time read pins the first request's
+     * filter onto every later one.
+     */
+    private function metrics(): MetricsService
+    {
+        $type = request()->query('order_type');
+        $type = is_string($type) ? $type : '';
+
+        return $this->scoped[$type] ??= $this->allOrders->forOrderType($type === '' ? null : $type);
+    }
 
     /** AJAX endpoint: all metric cards + comparison for the active filter. */
     public function summary(Request $request): JsonResponse
@@ -26,7 +45,7 @@ class MetricsController extends Controller
 
         $period = $this->resolver->resolve($validated);
 
-        return response()->json($this->metrics->summary(
+        return response()->json($this->metrics()->summary(
             $period,
             strictNotCompleted: $request->boolean('strict'),
             compare: $request->boolean('compare'),
@@ -54,7 +73,7 @@ class MetricsController extends Controller
             ]);
         }
 
-        return response()->json($this->metrics->trend(
+        return response()->json($this->metrics()->trend(
             $request->string('metric')->toString(),
             $request->string('granularity')->toString(),
             $window,
@@ -67,15 +86,16 @@ class MetricsController extends Controller
     {
         $validated = $this->validateFilter($request);
         $period = $this->resolver->resolve($validated);
-        $data = $this->metrics->summary($period, strictNotCompleted: $request->boolean('strict'));
+        $data = $this->metrics()->summary($period, strictNotCompleted: $request->boolean('strict'));
 
         return view('reports.client', [
             'period' => $period,
             'm' => $data['metrics'],
             // The period's cards answer "how was this month". A client also
             // wants the shape of the year they are paying for.
-            'history' => $this->metrics->history(12)['rows'],
+            'history' => $this->metrics()->history(12)['rows'],
             'generatedAt' => now(),
+            'orderType' => $this->metrics()->orderType(),
         ]);
     }
 
@@ -86,7 +106,7 @@ class MetricsController extends Controller
         $period = $this->optionalPeriod($request);
 
         return response()->json([
-            'customers' => $this->metrics->topCustomers(
+            'customers' => $this->metrics()->topCustomers(
                 min(50, max(1, $limit)),
                 $period ? Clock::gmt($period->start) : null,
                 $period ? Clock::gmt($period->end) : null,
@@ -100,7 +120,7 @@ class MetricsController extends Controller
     {
         $period = $this->optionalPeriod($request);
 
-        return response()->json($this->metrics->oneTimeToSubscription(
+        return response()->json($this->metrics()->oneTimeToSubscription(
             conversionsOnly: $request->boolean('conversions_only', true),
             includeSameDay: $request->boolean('include_same_day'),
             limit: min(5000, max(1, (int) $request->integer('limit', 500))),
@@ -113,7 +133,7 @@ class MetricsController extends Controller
     public function oneTimeToSubscriptionExport(Request $request): StreamedResponse
     {
         $period = $this->optionalPeriod($request);
-        $data = $this->metrics->oneTimeToSubscription(
+        $data = $this->metrics()->oneTimeToSubscription(
             conversionsOnly: $request->boolean('conversions_only', true),
             includeSameDay: $request->boolean('include_same_day'),
             start: $period ? Clock::gmt($period->start) : null,
@@ -160,7 +180,7 @@ class MetricsController extends Controller
     {
         $offset = min(12, max(1, (int) $request->integer('offset', 6)));
 
-        return response()->json($this->metrics->cohortRetention($offset, 12, $this->untilMonth($request)));
+        return response()->json($this->metrics()->cohortRetention($offset, 12, $this->untilMonth($request)));
     }
 
     /** AJAX endpoint: lifetime value by sign-up month. */
@@ -168,7 +188,7 @@ class MetricsController extends Controller
     {
         $cohorts = min(24, max(1, (int) $request->integer('cohorts', 12)));
 
-        return response()->json($this->metrics->cohortValue($cohorts, $this->untilMonth($request)));
+        return response()->json($this->metrics()->cohortValue($cohorts, $this->untilMonth($request)));
     }
 
     /** AJAX endpoint: acquisition-segment performance (channel, device, cycle). */
@@ -178,7 +198,7 @@ class MetricsController extends Controller
         // count). Otherwise, with a period: subscribers who signed up in it.
         $period = $request->string('scope')->toString() === 'all' ? null : $this->optionalPeriod($request);
 
-        return response()->json($this->metrics->segmentPerformance(
+        return response()->json($this->metrics()->segmentPerformance(
             $request->string('dimension', 'channel')->toString(),
             min(100, max(1, (int) $request->integer('min', 5))),
             $period ? Clock::gmt($period->start) : null,
@@ -189,7 +209,7 @@ class MetricsController extends Controller
     /** AJAX endpoint: the live renewal pipeline for the next N days. */
     public function upcomingRenewals(Request $request): JsonResponse
     {
-        return response()->json($this->metrics->upcomingRenewals(
+        return response()->json($this->metrics()->upcomingRenewals(
             min(90, max(1, (int) $request->integer('days', 14))),
             limit: 200,
         ));
@@ -199,7 +219,7 @@ class MetricsController extends Controller
     public function upcomingRenewalsExport(Request $request): StreamedResponse
     {
         $days = min(90, max(1, (int) $request->integer('days', 14)));
-        $data = $this->metrics->upcomingRenewals($days, limit: null);
+        $data = $this->metrics()->upcomingRenewals($days, limit: null);
 
         if ($request->string('list')->toString() === 'failed_first_renewal') {
             return response()->streamDownload(function () use ($data) {
@@ -310,7 +330,7 @@ class MetricsController extends Controller
         $key = array_key_exists($key, self::AUDIENCES) ? $key : 'cross_sell';
 
         return response()->json(
-            $this->metrics->audience($key, limit: 50)
+            $this->metrics()->audience($key, limit: 50)
             + ['label' => self::AUDIENCES[$key], 'audiences' => self::AUDIENCES]
         );
     }
@@ -320,7 +340,7 @@ class MetricsController extends Controller
     {
         $key = $request->string('audience', 'cross_sell')->toString();
         $key = array_key_exists($key, self::AUDIENCES) ? $key : 'cross_sell';
-        $data = $this->metrics->audience($key, limit: null);
+        $data = $this->metrics()->audience($key, limit: null);
 
         return response()->streamDownload(function () use ($data) {
             $out = fopen('php://output', 'w');
@@ -346,7 +366,7 @@ class MetricsController extends Controller
     {
         $months = min(60, max(1, (int) $request->integer('months', 12)));
 
-        return response()->json($this->metrics->history($months, $this->lastInstant($request)));
+        return response()->json($this->metrics()->history($months, $this->lastInstant($request)));
     }
 
     /** AJAX endpoint: month-by-month subscriber history and churn rate. */
@@ -354,7 +374,7 @@ class MetricsController extends Controller
     {
         $months = min(60, max(1, (int) $request->integer('months', 12)));
 
-        return response()->json($this->metrics->churnSeries($months, $this->lastInstant($request)));
+        return response()->json($this->metrics()->churnSeries($months, $this->lastInstant($request)));
     }
 
     /** AJAX endpoint: the cancellation form for the period (reasons, retention offer, rows). */
@@ -362,14 +382,14 @@ class MetricsController extends Controller
     {
         $period = $this->resolver->resolve($this->validateFilter($request));
 
-        return response()->json($surveys->forPeriod($period->start, $period->end) + ['period' => $period->toArray()]);
+        return response()->json($surveys->forPeriod($period->start, $period->end, $this->metrics()->orderType()) + ['period' => $period->toArray()]);
     }
 
     /** Download the period's cancellation form answers. */
     public function cancellationSurveysExport(Request $request, \App\Services\CancellationSurveyService $surveys): StreamedResponse
     {
         $period = $this->resolver->resolve($this->validateFilter($request));
-        $data = $surveys->forPeriod($period->start, $period->end);
+        $data = $surveys->forPeriod($period->start, $period->end, $this->metrics()->orderType());
 
         $filename = 'hurayra-cancellation-reasons-'.str_replace([' ', ':', '–', '/'], '-', $period->label).'.csv';
 
@@ -397,14 +417,14 @@ class MetricsController extends Controller
     {
         $period = $this->resolver->resolve($this->validateFilter($request));
 
-        return response()->json($this->metrics->onHoldSubscriptions($period->end) + ['period' => $period->toArray()]);
+        return response()->json($this->metrics()->onHoldSubscriptions($period->end) + ['period' => $period->toArray()]);
     }
 
     /** Download the on-hold list for the period end. */
     public function onHoldSubscriptionsExport(Request $request): StreamedResponse
     {
         $period = $this->resolver->resolve($this->validateFilter($request));
-        $data = $this->metrics->onHoldSubscriptions($period->end);
+        $data = $this->metrics()->onHoldSubscriptions($period->end);
         $labels = ['manual' => 'Paused manually', 'payment_due' => 'Payment pending'];
 
         $filename = 'hurayra-on-hold-'.str_replace([' ', ':', '–', '/'], '-', $period->label).'.csv';
@@ -429,7 +449,7 @@ class MetricsController extends Controller
     {
         $period = $this->resolver->resolve($this->validateFilter($request));
 
-        $data = $this->metrics->churnedSubscriptions(
+        $data = $this->metrics()->churnedSubscriptions(
             Clock::gmt($period->start),
             Clock::gmt($period->end),
             limit: min(2000, max(1, (int) $request->integer('limit', 500))),
@@ -443,7 +463,7 @@ class MetricsController extends Controller
     {
         $period = $this->resolver->resolve($this->validateFilter($request));
 
-        $data = $this->metrics->churnedSubscriptions(
+        $data = $this->metrics()->churnedSubscriptions(
             Clock::gmt($period->start),
             Clock::gmt($period->end),
         );
@@ -496,11 +516,11 @@ class MetricsController extends Controller
      */
     public function sparklines(Request $request): JsonResponse
     {
-        $partial = $this->metrics->partialBucket('month');
+        $partial = $this->metrics()->partialBucket('month');
         $out = [];
 
         foreach (['new_subscribers', 'completed', 'total_revenue'] as $metric) {
-            $series = $this->metrics->trend($metric, 'month');
+            $series = $this->metrics()->trend($metric, 'month');
             $values = $series['values'];
 
             // The month still filling up would draw a dip into every headline
@@ -522,9 +542,9 @@ class MetricsController extends Controller
         $period = $this->resolver->resolve($validated);
         // Always with the previous period: a CSV with empty Previous and
         // Change columns is half a report.
-        $data = $this->metrics->summary($period, strictNotCompleted: $request->boolean('strict'), compare: true);
+        $data = $this->metrics()->summary($period, strictNotCompleted: $request->boolean('strict'), compare: true);
 
-        $history = $this->metrics->history();
+        $history = $this->metrics()->history();
 
         $filename = 'hurayra-metrics-'.str_replace([' ', ':', '–', '/'], '-', $period->label).'.csv';
 

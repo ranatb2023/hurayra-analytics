@@ -35,7 +35,7 @@ class WooApiSyncTest extends TestCase
         return array_map(fn ($k, $v) => ['id' => 1, 'key' => $k, 'value' => $v], array_keys($pairs), $pairs);
     }
 
-    private function fakeStore(): void
+    private function fakeStore(array $parentMeta = [], array $oneTimeLines = []): void
     {
         $subscription = [
             'id' => 500, 'parent_id' => 100, 'status' => 'cancelled', 'customer_id' => 7,
@@ -57,7 +57,7 @@ class WooApiSyncTest extends TestCase
                 ],
                 'coupon_lines' => [['code' => 'small', 'discount' => '1.00'], ['code' => 'welcome10', 'discount' => '2.00']],
                 'refunds' => [['id' => 9, 'total' => '-5.00']],
-                'meta_data' => $this->meta(['_wc_order_attribution_source_type' => 'typein', '_wc_order_attribution_device_type' => 'Mobile']),
+                'meta_data' => $this->meta(['_wc_order_attribution_source_type' => 'typein', '_wc_order_attribution_device_type' => 'Mobile'] + $parentMeta),
             ],
             [ // renewal: linked through _subscription_renewal
                 'id' => 101, 'status' => 'processing', 'customer_id' => 7, 'billing' => ['email' => 'cat@owner.test'],
@@ -68,7 +68,7 @@ class WooApiSyncTest extends TestCase
             [ // one-time
                 'id' => 102, 'status' => 'pending', 'customer_id' => 0, 'billing' => ['email' => 'guest@x.test'],
                 'date_created_gmt' => '2026-11-30T11:00:00', 'total' => '10.00', 'total_tax' => '0', 'shipping_total' => '0',
-                'line_items' => [], 'coupon_lines' => [], 'refunds' => [], 'meta_data' => [],
+                'line_items' => $oneTimeLines, 'coupon_lines' => [], 'refunds' => [], 'meta_data' => [],
             ],
         ];
 
@@ -80,6 +80,30 @@ class WooApiSyncTest extends TestCase
             'shop.test/wp-json/wc/v3/subscriptions*' => Http::response([$subscription], 200, ['X-WP-TotalPages' => '1', 'X-WP-Total' => '1']),
             'shop.test/wp-json/wc/v3/orders*' => Http::response($orders, 200, ['X-WP-TotalPages' => '1', 'X-WP-Total' => '3']),
         ]);
+    }
+
+    public function test_the_trial_pack_meta_field_flags_the_order(): void
+    {
+        // On the order itself, and on a line item of another.
+        $this->fakeStore(['trial_pack' => 'yes'], [
+            ['name' => 'Trial Pack', 'parent_name' => null, 'total' => '10.00', 'meta_data' => $this->meta(['_trial_pack' => '1'])],
+        ]);
+
+        app(WooSyncService::class)->sync(true);
+
+        $this->assertTrue(Record::find(100)->trial_pack);
+        $this->assertTrue(Record::find(102)->trial_pack);
+        $this->assertFalse(Record::find(101)->trial_pack);
+        $this->assertFalse(Record::find(500)->trial_pack);
+    }
+
+    public function test_an_explicit_no_is_not_a_trial_pack(): void
+    {
+        $this->fakeStore(['trial_pack' => 'no']);
+
+        app(WooSyncService::class)->sync(true);
+
+        $this->assertFalse(Record::find(100)->trial_pack);
     }
 
     public function test_full_sync_maps_api_rows_like_the_export(): void

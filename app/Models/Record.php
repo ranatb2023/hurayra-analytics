@@ -39,6 +39,7 @@ class Record extends Model
         'shipping_amount',
         'refunded_amount',
         'primary_product',
+        'trial_pack',
     ];
 
     protected $casts = [
@@ -55,7 +56,24 @@ class Record extends Model
         'subscription_id' => 'integer',
         'customer_id' => 'integer',
         'import_id' => 'integer',
+        'trial_pack' => 'boolean',
     ];
+
+    /** Order meta keys WooCommerce marks a trial pack order with. */
+    public const TRIAL_PACK_META_KEYS = ['trial_pack', '_trial_pack'];
+
+    /**
+     * Whether a `trial_pack` meta value means yes. The field is only written
+     * for trial packs, so any value counts except an explicit no.
+     */
+    public static function isTrialPackValue(mixed $value): bool
+    {
+        if (! is_scalar($value)) {
+            return false;
+        }
+
+        return ! in_array(strtolower(trim((string) $value)), ['', '0', 'no', 'false', 'off'], true);
+    }
 
     // --- Canonical value sets (used for normalisation + validation) ---
 

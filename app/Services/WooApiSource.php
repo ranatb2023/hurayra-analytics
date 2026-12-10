@@ -207,7 +207,32 @@ class WooApiSource
             'tax_amount' => $tax,
             'shipping_amount' => $shipping,
             'refunded_amount' => round(-array_sum(array_map(fn ($r) => (float) $r['total'], $o['refunds'] ?? [])), 2),
+            'trial_pack' => $this->isTrialPack($o),
         ];
+    }
+
+    /**
+     * Whether the order carries the `trial_pack` meta field, on the order
+     * itself or on one of its line items (WooCommerce adds it once a trial
+     * pack order completes).
+     */
+    private function isTrialPack(array $o): bool
+    {
+        $metas = [$o['meta_data'] ?? []];
+        foreach ($o['line_items'] ?? [] as $line) {
+            $metas[] = $line['meta_data'] ?? [];
+        }
+
+        foreach ($metas as $meta) {
+            foreach ($meta as $m) {
+                if (in_array($m['key'] ?? null, Record::TRIAL_PACK_META_KEYS, true)
+                    && Record::isTrialPackValue($m['value'] ?? null)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Support\Clock;
+use App\Support\OrderType;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -27,12 +28,20 @@ class CancellationSurveyService
      *   rows: array<int, array<string, mixed>>
      * }
      */
-    public function forPeriod(CarbonImmutable $start, CarbonImmutable $end): array
+    /**
+     * @param  ?string  $orderType  'trial' or 'normal' keeps only the forms of
+     *                              subscriptions of that type ({@see OrderType})
+     */
+    public function forPeriod(CarbonImmutable $start, CarbonImmutable $end, ?string $orderType = null): array
     {
+        $orderType = OrderType::normalise($orderType);
+
         $rows = DB::table('cancellation_surveys as c')
-            ->leftJoin('records as s', function ($j) {
+            ->leftJoinSub(OrderType::table($orderType, 's'), 's', function ($j) {
                 $j->on('s.id', '=', 'c.subscription_id')->where('s.record_type', 'shop_subscription');
             })
+            // A typed view keeps only forms whose subscription is of that type.
+            ->when($orderType !== null, fn ($q) => $q->whereNotNull('s.id'))
             ->where('c.submitted_at', '>=', Clock::gmt($start))
             ->where('c.submitted_at', '<', Clock::gmt($end))
             // A no-survey offer row must be a subscription: an older export

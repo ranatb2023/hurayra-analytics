@@ -48,4 +48,23 @@ return [
 
     'segment_min_reliable_n' => 30,
 
+    /*
+    |--------------------------------------------------------------------------
+    | Trial packs
+    |--------------------------------------------------------------------------
+    |
+    | Trial pack orders are found by the `trial_pack` meta field WooCommerce
+    | writes once one completes. Optionally, an order whose total (GBP, incl.
+    | VAT and shipping) is at or under this also counts, e.g. for orders from
+    | before the field existed. A subscription that started with a trial pack
+    | is a trial subscription, renewals included; see App\Support\OrderType.
+    |
+    | Leave null to go by the trial_pack field alone.
+    |
+    */
+
+    'trial_max_total' => env('TRIAL_MAX_TOTAL') === null || env('TRIAL_MAX_TOTAL') === ''
+        ? null
+        : (float) env('TRIAL_MAX_TOTAL'),
+
 ];
