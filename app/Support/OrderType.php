@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use Illuminate\Database\Query\Builder;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -48,7 +49,17 @@ final class OrderType
      */
     public static function available(): bool
     {
-        return self::maxTotal() !== null || DB::table('records')->where('trial_pack', true)->exists();
+        if (self::maxTotal() !== null) {
+            return true;
+        }
+
+        try {
+            return DB::table('records')->where('trial_pack', true)->exists();
+        } catch (QueryException) {
+            // The trial_pack migration has not run yet: no split, rather than
+            // taking the whole dashboard down with it.
+            return false;
+        }
     }
 
     /** A request value made safe: a known type when a split exists, else null (all orders). */

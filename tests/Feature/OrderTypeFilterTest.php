@@ -124,12 +124,49 @@ class OrderTypeFilterTest extends TestCase
         }
     }
 
-    public function test_the_dashboard_offers_the_filter_only_when_there_is_a_split(): void
+    public function test_the_dashboard_shows_trial_sections_not_a_top_bar_filter(): void
     {
-        $this->get('/')->assertOk()->assertSee('orderTypeOptions()', false);
+        $this->get('/')->assertOk()
+            ->assertSee('data-trial-overview', false)
+            ->assertSee('Trial Pack Subscribers')
+            ->assertDontSee('orderTypeOptions()', false)
+            ->assertDontSee('No trial pack orders yet');
 
         Record::query()->update(['trial_pack' => false]);
-        $this->get('/')->assertOk()->assertDontSee('orderTypeOptions()', false);
+        $this->get('/')->assertOk()->assertSee('No trial pack orders yet');
+    }
+
+    public function test_the_trial_packs_endpoint_reports_the_period(): void
+    {
+        // Subscription 1 (trial) paid its GBP 30 renewal; add a third trial
+        // subscription that was cancelled without ever paying full price.
+        $this->sub(3);
+        $this->order(51, 3, 'parent', 4.99, trial: true);
+        Record::where('id', 3)->update(['status' => 'cancelled']);
+
+        $d = $this->getJson('/api/metrics/trial-packs?granularity=month&year=2026&month=10')->assertOk()->json();
+
+        $this->assertTrue($d['available']);
+        // Sold: the two subscription trial packs and the one-off one.
+        $this->assertSame(3, $d['sold']['orders']);
+        $this->assertSame(2, $d['sold']['with_subscription']);
+        $this->assertSame(1, $d['sold']['one_off']);
+        $this->assertEqualsWithDelta(12.98, $d['sold']['revenue'], 0.001);
+
+        $this->assertSame(2, $d['started']['total']);
+        $this->assertSame(1, $d['started']['converted']);
+        $this->assertSame(1, $d['started']['cancelled_before_paying']);
+        $this->assertSame(0, $d['started']['awaiting']);
+        $this->assertEquals(50.0, $d['started']['conversion_rate']);
+        $this->assertSame(1, $d['converted_in_period']);
+        $this->assertSame(2, $d['book']['new_subscribers']);
+
+        $rows = collect($d['rows'])->keyBy('id');
+        $this->assertSame('converted', $rows[1]['outcome']);
+        $this->assertSame(1, $rows[1]['renewals_paid']);
+        $this->assertEqualsWithDelta(4.99, $rows[1]['trial_price'], 0.001);
+        $this->assertSame('cancelled_before_paying', $rows[3]['outcome']);
+        $this->assertFalse($rows->has(2)); // the normal subscription
     }
 
     public function test_a_csv_with_a_trial_pack_column_sets_the_flag_and_one_without_keeps_it(): void

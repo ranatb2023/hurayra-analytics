@@ -175,25 +175,12 @@
         <h1 class="truncate text-base font-bold tracking-tight text-slate-900" x-text="viewLabel()"></h1>
         <p class="truncate text-xs text-slate-500">
             <span x-text="periodLabel || '…'"></span>
-            <span x-show="orderType" x-cloak class="font-semibold text-amber-700"
-                  x-text="orderType === 'trial' ? '· trial packs only' : '· normal orders only'"></span>
             <span x-show="loading" x-cloak class="text-slate-400">· updating…</span>
         </p>
     </div>
 
     {{-- The period filter belongs in the chrome: it applies to every view. --}}
     <div class="flex shrink-0 items-center gap-2">
-        {{-- Trial packs vs normal orders: every panel follows it. Hidden until
-             some order carries the trial_pack flag (or TRIAL_MAX_TOTAL is set). --}}
-        @if ($trialAvailable)
-            <div title="A trial pack is an order WooCommerce marked with the trial_pack field{{ $trialMaxTotal !== null ? ', or one of £'.number_format($trialMaxTotal, 2).' or less' : '' }}. A subscription started with one counts as trial, renewals included.">
-                @include('dashboard.partials.dropdown', [
-                    'id' => 'orderType', 'model' => 'orderType', 'options' => 'orderTypeOptions()',
-                    'width' => 'w-44', 'compact' => true,
-                ])
-            </div>
-        @endif
-
         <div class="hidden items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5 sm:flex">
             @foreach (['week' => 'W', 'month' => 'M', 'year' => 'Y', 'custom' => 'Range'] as $g => $short)
                 <button type="button" @click="granularity = '{{ $g }}'"
@@ -428,6 +415,52 @@
                     </template>
                 </div>
             </div>
+        </div>
+
+        {{-- Trial packs at a glance. The full breakdown and the list live on
+             the Subscribers page; this is the summary of it. --}}
+        <div class="mt-4 rounded-2xl border border-slate-200/70 bg-slate-50/60 p-5 shadow-sm" data-trial-overview>
+            <div class="mb-3 flex items-center justify-between gap-3">
+                <div>
+                    <h3 class="text-sm font-bold text-slate-700">Trial packs</h3>
+                    <p class="text-[11px] text-slate-500">sold in <span x-text="periodLabel"></span>, and what became of them</p>
+                </div>
+                <button type="button" @click="view = 'subscribers'; $nextTick(() => goToSection('trial-packs'))"
+                        class="shrink-0 text-xs font-semibold text-slate-400 transition hover:text-slate-700">Details →</button>
+            </div>
+            @if ($trialAvailable)
+                <p x-show="trials.error" x-cloak class="mb-3 text-xs text-rose-600" x-text="trials.error"></p>
+                <div class="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+                    @include('dashboard.partials.trial-tile', ['label' => 'Trial packs sold',
+                        'value' => 'trials.sold.orders',
+                        'sub' => "`\${money(trials.sold.revenue)} · \${trials.sold.with_subscription} with a subscription`",
+                        'help' => 'Paid orders WooCommerce marked trial_pack, created in the period. Revenue is gross, like every money figure here.'])
+                    @include('dashboard.partials.trial-tile', ['label' => 'New subs on a trial',
+                        'value' => 'trials.book.new_subscribers',
+                        'sub' => "trialShareOfNew() === null ? 'of new subscribers' : `\${trialShareOfNew()}% of all new subscribers`",
+                        'help' => 'Subscriptions started in the period whose first order was a trial pack.'])
+                    @include('dashboard.partials.trial-tile', ['label' => 'Trial → paid',
+                        'value' => "trials.started.conversion_rate === null ? '—' : `\${trials.started.conversion_rate}%`",
+                        'sub' => "`\${trials.started.converted} paid · \${trials.started.awaiting} still deciding`",
+                        'tone' => 'text-emerald-700',
+                        'help' => 'Of this period\'s trial subscriptions that have decided either way: paid at least one full-price renewal ÷ (paid + cancelled before paying). Ones still waiting for their first renewal are left out until they decide.'])
+                    @include('dashboard.partials.trial-tile', ['label' => 'First full payments',
+                        'value' => 'trials.converted_in_period',
+                        'sub' => "'trials that paid a 1st renewal this period'",
+                        'help' => 'Trial subscriptions, started in any period, whose first paid full-price renewal was created in this period.'])
+                    @include('dashboard.partials.trial-tile', ['label' => 'Active from trials',
+                        'value' => 'trials.book.subscribers_active',
+                        'sub' => "`\${money(trials.book.mrr)} MRR`",
+                        'help' => 'Subscribers who started on a trial pack and are active at the period end; MRR on the same definition as the Overview card.'])
+                    @include('dashboard.partials.trial-tile', ['label' => 'Churn · trial subs',
+                        'value' => "trials.book.churn_rate === null ? '—' : `\${trials.book.churn_rate}%`",
+                        'sub' => "`\${trials.book.churned} lost this period`",
+                        'tone' => 'text-rose-700',
+                        'help' => 'Real churn (as on the Overview) counted over trial-started subscribers only.'])
+                </div>
+            @else
+                <p class="text-xs text-slate-500">No trial pack orders yet. They appear here once WooCommerce marks a completed order with the <span class="font-mono">trial_pack</span> field and the sync has picked it up.</p>
+            @endif
         </div>
     </div>
 
@@ -863,6 +896,95 @@
             </div>
         </template>
     </div>
+
+    {{-- ============ Trial pack subscribers ============ --}}
+    @include('dashboard.partials.section-heading', ['title' => 'Trial Pack Subscribers', 'id' => 'trial-packs', 'bar' => 'from-amber-400 to-orange-500'])
+    @if ($trialAvailable)
+        <p x-show="trials.error" x-cloak class="mb-3 text-xs text-rose-600" x-text="trials.error"></p>
+        <div class="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+            @include('dashboard.partials.trial-tile', ['label' => 'Started on a trial',
+                'value' => 'trials.started.total',
+                'sub' => "`\${trials.sold.orders} trial packs sold · \${money(trials.sold.revenue)}`",
+                'help' => 'Subscriptions started in the period whose first order was a trial pack.'])
+            @include('dashboard.partials.trial-tile', ['label' => 'Paid a renewal',
+                'value' => 'trials.started.converted', 'tone' => 'text-emerald-700',
+                'sub' => "trials.started.conversion_rate === null ? 'none decided yet' : `\${trials.started.conversion_rate}% of decided trials`",
+                'help' => 'Paid at least one full-price renewal after the trial pack.'])
+            @include('dashboard.partials.trial-tile', ['label' => 'Awaiting 1st renewal',
+                'value' => 'trials.started.awaiting', 'tone' => 'text-amber-700',
+                'sub' => "'still on the trial, not yet decided'",
+                'help' => 'Still running, no full-price renewal paid yet.'])
+            @include('dashboard.partials.trial-tile', ['label' => 'Cancelled before paying',
+                'value' => 'trials.started.cancelled_before_paying', 'tone' => 'text-rose-700',
+                'sub' => "'left after the trial, never paid full price'",
+                'help' => 'Cancelled, expired or pending-cancel without ever paying a full-price renewal.'])
+            @include('dashboard.partials.trial-tile', ['label' => 'Active from trials',
+                'value' => 'trials.book.subscribers_active',
+                'sub' => "`\${money(trials.book.mrr)} MRR · churn \${trials.book.churn_rate === null ? '—' : trials.book.churn_rate + '%'}`",
+                'help' => 'All subscribers who started on a trial pack (any period) active at the period end, with their MRR and Real churn.'])
+        </div>
+
+        <div class="mt-3 overflow-hidden rounded-2xl border border-slate-200/70 bg-white shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5">
+                <div>
+                    <h3 class="text-sm font-bold text-slate-700">Trial subscriptions started in <span x-text="periodLabel"></span></h3>
+                    <p class="text-[11px] text-slate-500">newest first</p>
+                </div>
+                <div class="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                    @foreach (['all' => 'All', 'converted' => 'Paid', 'awaiting' => 'Awaiting', 'cancelled_before_paying' => 'Cancelled'] as $f => $fl)
+                        <button type="button" @click="trials.filter = '{{ $f }}'; trials.shown = 25"
+                                class="rounded-md px-2.5 py-1 text-xs font-semibold transition"
+                                :class="trials.filter === '{{ $f }}' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-400 hover:text-slate-600'">{{ $fl }}</button>
+                    @endforeach
+                </div>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="min-w-full text-xs">
+                    <thead class="bg-slate-50 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        <tr>
+                            <th class="px-5 py-2">Customer</th>
+                            <th class="px-3 py-2">Started</th>
+                            <th class="px-3 py-2 text-right">Trial price</th>
+                            <th class="px-3 py-2">Status</th>
+                            <th class="px-3 py-2 text-right">Renewals paid</th>
+                            <th class="px-3 py-2 text-right">Renewal spend</th>
+                            <th class="px-5 py-2">Outcome</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        <template x-for="r in trialRows().slice(0, trials.shown)" :key="r.id">
+                            <tr data-trial-row>
+                                <td class="max-w-[220px] truncate px-5 py-2 text-slate-600" x-text="r.customer || `#${r.id}`"></td>
+                                <td class="whitespace-nowrap px-3 py-2 text-slate-500" x-text="shortDate(r.started_at)"></td>
+                                <td class="px-3 py-2 text-right tabular-nums text-slate-600" x-text="moneyOrDash(r.trial_price)"></td>
+                                <td class="px-3 py-2 text-slate-500" x-text="r.status"></td>
+                                <td class="px-3 py-2 text-right tabular-nums text-slate-700" x-text="r.renewals_paid"></td>
+                                <td class="px-3 py-2 text-right font-semibold tabular-nums text-slate-800" x-text="money(r.renewal_spend)"></td>
+                                <td class="px-5 py-2">
+                                    <span class="rounded-full px-2 py-0.5 text-[11px] font-semibold"
+                                          :class="trialOutcomeClass(r.outcome)" x-text="trialOutcomeLabel(r.outcome)"></span>
+                                </td>
+                            </tr>
+                        </template>
+                    </tbody>
+                </table>
+                <p x-show="!trials.loading && !trialRows().length" x-cloak class="px-5 py-6 text-center text-xs text-slate-400">
+                    No trial subscriptions started in this period.
+                </p>
+            </div>
+            <div x-show="trialRows().length > trials.shown" x-cloak class="border-t border-slate-100 px-5 py-2.5 text-center">
+                <button type="button" @click="trials.shown += 25" class="text-xs font-semibold text-slate-500 hover:text-slate-800">Show more</button>
+            </div>
+            {{-- Never let a capped list read as the whole story. --}}
+            <p x-show="trials.rows.length < trials.started.total" x-cloak
+               class="border-t border-slate-100 bg-amber-50 px-5 py-2.5 text-xs text-amber-800">
+                Listing the newest <span class="font-semibold" x-text="trials.rows.length"></span> of
+                <span class="font-semibold" x-text="trials.started.total"></span>; the counts above cover them all.
+            </p>
+        </div>
+    @else
+        <p class="text-xs text-slate-500">No trial pack orders yet. They appear here once WooCommerce marks a completed order with the <span class="font-mono">trial_pack</span> field and the sync has picked it up.</p>
+    @endif
     </div>
 
     {{-- =================== RETENTION =================== --}}
