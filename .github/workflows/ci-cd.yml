@@ -77,19 +77,18 @@ jobs:
         run: |
           url="https://hurayra-analytics.trickleup.co/up"
           saw_maint=0
-          for i in $(seq 1 60); do
+          for i in $(seq 1 120); do
             code=$(curl -s -o /dev/null -w "%{http_code}" "$url")
-            echo "$(date +%T) $code"
-            if [ "$code" != "200" ]; then saw_maint=1; fi
+            if [ "$code" != "200" ]; then saw_maint=1; echo "$(date +%T) $code"; fi
             if [ "$saw_maint" = 1 ] && [ "$code" = "200" ]; then
               echo "Deployed and healthy"
               exit 0
             fi
-            if [ "$saw_maint" = 0 ] && [ "$i" -ge 24 ] && [ "$code" = "200" ]; then
-              echo "::warning::Never saw maintenance mode. Site is up but check Plesk deploy log."
+            if [ "$saw_maint" = 0 ] && [ "$i" -ge 40 ] && [ "$code" = "200" ]; then
+              echo "::warning::Never saw maintenance mode. Site is up, deploy likely finished before polling started."
               exit 0
             fi
-            sleep 15
+            sleep 3
           done
           echo "::error::Site not healthy after deploy"
           exit 1
