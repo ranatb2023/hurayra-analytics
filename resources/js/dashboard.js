@@ -42,28 +42,41 @@ export default (config = {}) => ({
     period: null,
     chart: null,
     statusChart: null,
-    revenueChart: null,
-    growthChart: null,
-    churnRateChart: null,
-    nrrChart: null,
-    mrrChart: null,
     sparks: {},
     topCustomers: [],
+    topCustomerSearch: '',
+    topCustomerLoading: false,
+    topCustomerError: false,
+    topCustomerRequest: 0,
     // Shaped, not null: x-show hides a section but still evaluates the
     // x-for inside it, so a null here throws on every first paint.
     cohorts: { offsets: [], rows: [] },
+    cohortsLoading: false,
+    cohortsError: false,
+    cohortsRequest: 0,
     // Survival (retention) or order activity, for the cohort grid.
     cohortMode: 'survival',
+    cohortSelection: null,
     // Lifetime value by sign-up month (period-independent).
     cohortValue: { rows: [] },
+    cohortValueLoading: false,
+    cohortValueError: false,
+    cohortValueRequest: 0,
     // Acquisition-segment performance; dimension is user-switchable.
     // scope: 'period' = subscribers who signed up in the selected period;
     // 'all' = the whole book (what reconciles with the Overview).
     segments: { dimension: 'channel', scope: 'period', rows: [], dimensions: [], totals: null, loading: false },
+    segmentRankPreference: null,
+    segmentRequest: 0,
     // The live renewal pipeline.
     renewals: { days: 14, total: 0, at_first_renewal: 0, value: 0, rows: [], failed: { total: 0, value: 0, rows: [] }, loading: false },
+    renewalRequest: 0,
+    renewalSearch: '',
+    firstRenewalsOnly: false,
     // Campaign audiences: lists you can push straight to Klaviyo.
     audience: { key: 'cross_sell', label: '', total: 0, subscriptions: 0, value: 0, rows: [], audiences: {}, loading: false },
+    audienceSearch: '',
+    audienceRequest: 0,
     // Month-by-month subscriber history. Fixed once a month closes — a later
     // cancellation moves that month's row, never the ones before it.
     churn: { rows: [], coverage: null },
@@ -71,7 +84,8 @@ export default (config = {}) => ({
 
     // The subscriptions behind the period's churn number, fetched on demand so
     // the dashboard does not pay for the list unless somebody opens it.
-    lost: { open: false, loading: false, error: null, rows: [], total: 0, returned: 0, summary: {} },
+    lost: { open: false, loading: false, error: null, query: null, rows: [], total: 0, returned: 0, summary: {} },
+    lostRequest: 0,
     // Cancellation form for the period: reasons, retention offer, rows.
     cancelSurvey: { loaded: false, loading: false, error: null, data: null, filter: null, open: false },
     // On-hold drill-down: who is paused at the period end, and why.
@@ -95,7 +109,7 @@ export default (config = {}) => ({
     upsellConversionsOnly: true,   // subscription must start on/after the one-time order
     upsellIncludeSameDay: false,   // count a same-day sign-up as a conversion
     upsellSearch: '',
-    upsellShown: 25,
+    upsellRequest: 0,
 
     // Klaviyo email-performance tiles (read from stored snapshots).
     klaviyo: { state: 'loading', tiles: {}, syncedAt: null, error: null, revision: '', configured: false },
@@ -113,11 +127,12 @@ export default (config = {}) => ({
 
     init() {
         // React to filter changes without wiring each input by hand.
-        this.$watch('granularity', () => this.apply());
-        // Month/year drive several granularities; clamp the week then refresh once.
-        this.$watch('month', () => { this.clampWeek(); this.apply(); });
-        this.$watch('year', () => { this.clampWeek(); this.apply(); });
+        this.$watch('[granularity, year, month]', () => {
+            this.clampWeek();
+            this.apply();
+        });
         this.$watch('view', (v) => {
+            this.openDropdown = null;
             this.renderChartsFor(v);
             // Keep ?view= in the address bar so refresh and shared links land
             // on the same view, and start each view at its top.
@@ -132,7 +147,6 @@ export default (config = {}) => ({
         this.fetchSparklines();
         this.fetchRenewals();
         this.fetchAudience();
-        this.$nextTick(() => this.trackSections());
     },
 
     /** Day-based weeks within the selected month: 1–7, 8–14, … */
@@ -194,7 +208,9 @@ export default (config = {}) => ({
     },
 
     yearOptions() {
-        return (config.years ?? []).map((y) => ({ value: y, label: String(y) }));
+        return [...new Set([...(config.years ?? []), this.year])]
+            .sort((a, b) => b - a)
+            .map((y) => ({ value: y, label: String(y) }));
     },
 
     trendOptions() {
@@ -331,15 +347,10 @@ export default (config = {}) => ({
         this.comparison = data.comparison;
         this.periodLabel = data.period?.label ?? '';
         this.period = data.period ?? null;
-        // The drill-down belongs to the period it was fetched for; drop it so a
-        // filter change cannot leave last period's rows under this period's
-        // count. Refetched only if the panel is still open.
-        this.lost = { ...this.lost, rows: [], total: 0, returned: 0, summary: {}, error: null };
-        if (this.lost.open) this.fetchLost();
+        if (this.lost.open && this.lost.query !== this.filterParams().toString()) this.fetchLost();
         this.onHold = { ...this.onHold, rows: [], loaded: false, error: null };
         if (this.onHold.open) this.fetchOnHold();
         this.fetchCancelSurvey();
-        this.$nextTick(() => { this.renderRevenueDonut(); });
     },
 
     async fetchSparklines() {
@@ -350,31 +361,115 @@ export default (config = {}) => ({
     },
 
     async fetchTopCustomers() {
+        const request = ++this.topCustomerRequest;
+        this.topCustomerLoading = true;
+        this.topCustomerError = false;
         try {
             const res = await fetch(`/api/metrics/top-customers?limit=10&${this.periodQuery()}`, { headers: { Accept: 'application/json' } });
-            if (res.ok) this.topCustomers = (await res.json()).customers ?? [];
-        } catch (_) { /* non-critical */ }
+            if (!res.ok) throw new Error('Customer ranking unavailable');
+            const data = await res.json();
+            if (request === this.topCustomerRequest) this.topCustomers = data.customers ?? [];
+        } catch (_) {
+            if (request === this.topCustomerRequest) {
+                this.topCustomers = [];
+                this.topCustomerError = true;
+            }
+        } finally {
+            if (request === this.topCustomerRequest) this.topCustomerLoading = false;
+        }
+    },
+
+    get rankedCustomers() {
+        const query = this.topCustomerSearch.trim().toLowerCase();
+        const peak = Math.max(this.topCustomers[0]?.spend ?? 0, 0) || 1;
+        return this.topCustomers
+            .map((row, index) => ({ ...row, rank: index + 1, share: Math.max(0, row.spend) / peak * 100 }))
+            .filter((row) => !query || [row.email, row.customer_id].some((value) => String(value ?? '').toLowerCase().includes(query)));
     },
 
     async fetchCohorts() {
+        const request = ++this.cohortsRequest;
+        this.cohortsLoading = true;
+        this.cohortsError = false;
         try {
             const res = await fetch(`/api/metrics/cohorts?offset=6&${this.periodQuery()}`, { headers: { Accept: 'application/json' } });
-            if (res.ok) this.cohorts = await res.json();
-        } catch (_) { /* non-critical */ }
+            if (!res.ok) throw new Error('Cohort heatmap unavailable');
+            const data = await res.json();
+            if (request === this.cohortsRequest) this.cohorts = data;
+        } catch (_) {
+            if (request === this.cohortsRequest) {
+                this.cohorts = { offsets: [], rows: [] };
+                this.cohortsError = true;
+            }
+        } finally {
+            if (request === this.cohortsRequest) this.cohortsLoading = false;
+        }
     },
 
     async fetchSegments(dimension = null, scope = null) {
+        const request = ++this.segmentRequest;
         if (dimension) this.segments.dimension = dimension;
         if (scope) this.segments.scope = scope;
         this.segments.loading = true;
+        this.segments.error = false;
         try {
             const res = await fetch(`/api/metrics/segments?dimension=${this.segments.dimension}&min=5&scope=${this.segments.scope}&${this.periodQuery()}`,
                 { headers: { Accept: 'application/json' } });
-            if (res.ok) {
-                const d = await res.json();
-                this.segments = { ...this.segments, rows: d.rows ?? [], dimensions: d.dimensions ?? [], totals: d.totals ?? null };
+            if (!res.ok) throw new Error('Acquisition request failed');
+            const d = await res.json();
+            if (request !== this.segmentRequest) return;
+            this.segments = { ...this.segments, rows: d.rows ?? [], dimensions: d.dimensions ?? [], totals: d.totals ?? null };
+        } catch (_) {
+            if (request === this.segmentRequest) {
+                this.segments = { ...this.segments, error: true, rows: [], totals: null };
             }
-        } catch (_) { /* non-critical */ } finally { this.segments.loading = false; }
+        } finally {
+            if (request === this.segmentRequest) this.segments.loading = false;
+        }
+    },
+
+    get segmentHasRates() {
+        return this.segments.rows.some((row) => row.repeat_pct != null);
+    },
+
+    get segmentRankBy() {
+        if (this.segmentRankPreference) return this.segmentRankPreference;
+        return this.segments.rows.length && !this.segmentHasRates ? 'subs' : 'repeat_pct';
+    },
+
+    get rankedSegments() {
+        const key = this.segmentRankBy;
+        const scale = this.segmentRankScale;
+        return this.segments.rows
+            .map((row) => {
+                const value = row[key];
+                return {
+                    ...row,
+                    rankValue: value,
+                    smallSample: key === 'repeat_pct' && value != null && !row.reliable,
+                    barWidth: `${Math.max(0, value ?? 0) / scale * 100}%`,
+                };
+            })
+            .sort((a, b) => Number(a.rankValue == null) - Number(b.rankValue == null)
+                || Number(a.smallSample) - Number(b.smallSample)
+                || (b.rankValue ?? 0) - (a.rankValue ?? 0)
+                || b.subs - a.subs);
+    },
+
+    get segmentRankScale() {
+        if (this.segmentRankBy === 'repeat_pct') return 100;
+        return this.segments.rows.reduce((max, row) => Math.max(max, row[this.segmentRankBy] ?? 0), 1);
+    },
+
+    segmentRankValue(value) {
+        if (value == null) return '—';
+        if (this.segmentRankBy === 'revenue') return this.money(value);
+        if (this.segmentRankBy === 'subs') return this.listCount(value);
+        return `${value}%`;
+    },
+
+    listCount(count) {
+        return new Intl.NumberFormat('en-GB').format(count ?? 0);
     },
 
     /** Human label for a raw column name. */
@@ -399,32 +494,100 @@ export default (config = {}) => ({
     },
 
     async fetchRenewals(days = null) {
+        const request = ++this.renewalRequest;
         if (days) this.renewals.days = days;
         this.renewals.loading = true;
+        this.renewals.error = false;
         try {
             const res = await fetch(`/api/metrics/renewals?days=${this.renewals.days}`,
                 { headers: { Accept: 'application/json' } });
-            if (res.ok) {
-                const d = await res.json();
-                this.renewals = { ...this.renewals, total: d.total ?? 0, at_first_renewal: d.at_first_renewal ?? 0,
-                    value: d.value ?? 0, rows: d.rows ?? [],
-                    failed: d.failed_first_renewal ?? { total: 0, value: 0, rows: [] } };
+            if (!res.ok) throw new Error('Renewal request failed');
+            const d = await res.json();
+            if (request !== this.renewalRequest) return;
+            this.renewals = { ...this.renewals, total: d.total ?? 0, at_first_renewal: d.at_first_renewal ?? 0,
+                value: d.value ?? 0, rows: d.rows ?? [],
+                failed: d.failed_first_renewal ?? { total: 0, value: 0, rows: [] } };
+        } catch (_) {
+            if (request === this.renewalRequest) {
+                this.renewals = { ...this.renewals, error: true, total: 0, at_first_renewal: 0, value: 0, rows: [],
+                    failed: { total: 0, value: 0, rows: [] } };
             }
-        } catch (_) { /* non-critical */ } finally { this.renewals.loading = false; }
+        } finally {
+            if (request === this.renewalRequest) this.renewals.loading = false;
+        }
+    },
+
+    get matchingRenewals() {
+        const query = this.renewalSearch.trim().toLowerCase();
+        return this.renewals.rows.filter((r) => (!this.firstRenewalsOnly || r.first_renewal)
+            && (!query || [`#${r.id}`, r.customer, r.source].some((value) => String(value ?? '').toLowerCase().includes(query))));
+    },
+
+    get renewalDayGroups() {
+        const groups = new Map();
+        for (const row of this.matchingRenewals) {
+            if (!groups.has(row.days_away)) {
+                const relative = ['Today', 'Tomorrow'][row.days_away];
+                const date = this.shortDate(row.due_at);
+                groups.set(row.days_away, {
+                    day: row.days_away,
+                    label: relative ?? date,
+                    date: relative ? date : null,
+                    value: 0,
+                    rows: [],
+                });
+            }
+            const group = groups.get(row.days_away);
+            group.rows.push(row);
+            group.value += Number(row.amount ?? 0);
+        }
+        return [...groups.values()].sort((a, b) => a.day - b.day);
+    },
+
+    renewalDayGroupsFor(rows) {
+        const visible = new Set(rows.map(row => row.id));
+        return this.renewalDayGroups.map(group => ({
+            ...group,
+            count: group.rows.length,
+            rows: group.rows.filter(row => visible.has(row.id)),
+        })).filter(group => group.rows.length);
+    },
+
+    clearRenewalFilters() {
+        this.renewalSearch = '';
+        this.firstRenewalsOnly = false;
     },
 
     async fetchAudience(key = null) {
-        if (key) this.audience.key = key;
+        const request = ++this.audienceRequest;
+        if (key && key !== this.audience.key) {
+            this.audience.key = key;
+            this.audienceSearch = '';
+        }
         this.audience.loading = true;
+        this.audience.error = false;
         try {
             const res = await fetch(`/api/metrics/audience?audience=${this.audience.key}`,
                 { headers: { Accept: 'application/json' } });
-            if (res.ok) {
-                const d = await res.json();
-                this.audience = { ...this.audience, label: d.label ?? '', total: d.total ?? 0,
-                    subscriptions: d.subscriptions ?? 0, value: d.value ?? 0, rows: d.rows ?? [], audiences: d.audiences ?? {} };
+            if (!res.ok) throw new Error('Campaign audience unavailable');
+            const d = await res.json();
+            if (request !== this.audienceRequest) return;
+            this.audience = { ...this.audience, label: d.label ?? '', total: d.total ?? 0,
+                subscriptions: d.subscriptions ?? 0, value: d.value ?? 0, rows: d.rows ?? [], audiences: d.audiences ?? {} };
+        } catch (_) {
+            if (request === this.audienceRequest) {
+                this.audience = { ...this.audience, label: '', rows: [], total: 0, subscriptions: 0, value: 0, error: true };
             }
-        } catch (_) { /* non-critical */ } finally { this.audience.loading = false; }
+        } finally {
+            if (request === this.audienceRequest) this.audience.loading = false;
+        }
+    },
+
+    get matchingAudience() {
+        const query = this.audienceSearch.trim().toLowerCase();
+        if (!query) return this.audience.rows;
+        return this.audience.rows.filter((row) => [row.customer, row.detail, ...(row.subscription_ids ?? []).map((id) => `#${id}`)]
+            .some((value) => String(value ?? '').toLowerCase().includes(query)));
     },
 
     audienceExportHref() {
@@ -454,10 +617,22 @@ export default (config = {}) => ({
     },
 
     async fetchCohortValue() {
+        const request = ++this.cohortValueRequest;
+        this.cohortValueLoading = true;
+        this.cohortValueError = false;
         try {
             const res = await fetch(`/api/metrics/cohort-value?cohorts=12&${this.periodQuery()}`, { headers: { Accept: 'application/json' } });
-            if (res.ok) this.cohortValue = await res.json();
-        } catch (_) { /* non-critical */ }
+            if (!res.ok) throw new Error('Cohort lifetime value unavailable');
+            const data = await res.json();
+            if (request === this.cohortValueRequest) this.cohortValue = data;
+        } catch (_) {
+            if (request === this.cohortValueRequest) {
+                this.cohortValue = { rows: [] };
+                this.cohortValueError = true;
+            }
+        } finally {
+            if (request === this.cohortValueRequest) this.cohortValueLoading = false;
+        }
     },
 
     /**
@@ -523,8 +698,8 @@ export default (config = {}) => ({
     /** Bar width for the cohort-value column, scaled to the richest cohort. */
     valueBarWidth(row) {
         const peak = Math.max(...(this.cohortValue.rows ?? []).map((r) => r.value_per_subscriber), 0);
-        if (!peak || !row.value_per_subscriber) return '0%';
-        return `${Math.max(2, (row.value_per_subscriber / peak) * 100).toFixed(1)}%`;
+        if (!peak) return '0%';
+        return `${Math.max(0, row.value_per_subscriber) / peak * 100}%`;
     },
 
     async fetchChurn() {
@@ -536,7 +711,6 @@ export default (config = {}) => ({
                 const data = await res.json();
                 this.churn = { rows: data.rows ?? [], coverage: data.end_date_coverage ?? null };
                 this.deriveSparks();
-                this.$nextTick(() => this.renderHistoryCharts());
             }
         } catch (_) { /* non-critical */ }
     },
@@ -588,13 +762,6 @@ export default (config = {}) => ({
         return rate === null || rate === undefined ? '—' : `${rate}%`;
     },
 
-    /** Bar width for the inline churn-rate meter, capped at a 25% full scale. */
-    churnBarWidth(rate) {
-        if (!rate) return '0%';
-        const peak = Math.max(...(this.churn.rows ?? []).map((r) => r.churn_rate ?? 0), 1);
-        return `${Math.min(100, (rate / peak) * 100).toFixed(1)}%`;
-    },
-
     netChangeLabel(row) {
         const net = row.active_end - row.active_start;
         return net > 0 ? `+${net}` : String(net);
@@ -605,16 +772,6 @@ export default (config = {}) => ({
         return this.metrics.tenure_at_churn ?? { total: 0, median_days: null, buckets: [] };
     },
 
-    /**
-     * Bars are scaled against the biggest bucket, not against 100%, so the
-     * shape of the distribution stays readable when churn is concentrated.
-     */
-    tenureBarWidth(bucket) {
-        const peak = Math.max(...this.tenure().buckets.map((b) => b.count), 0);
-        if (!peak || !bucket.count) return '0%';
-        return `${Math.max(2, (bucket.count / peak) * 100).toFixed(1)}%`;
-    },
-
     tenureMedianLabel() {
         const d = this.tenure().median_days;
         return d === null || d === undefined ? '—' : `${d} days`;
@@ -622,25 +779,41 @@ export default (config = {}) => ({
 
     // --- drill-down: the individual subscriptions counted as churn ---
     async toggleLost() {
-        this.lost.open = !this.lost.open;
-        if (!this.lost.open) return;
-        // The list sits further down the page: bring it into view so the
-        // click visibly does something, then fill it.
-        this.$nextTick(() => this.$refs.lostPanel?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-        if (this.lost.rows.length === 0) await this.fetchLost();
+        if (this.lost.open && document.getElementById('subscribers-lost')?.getClientRects().length) {
+            this.lost.open = false;
+            return;
+        }
+
+        this.lost.open = true;
+        this.$nextTick(() => this.goToSection('subscribers-lost', true));
+        await this.fetchLost();
+    },
+
+    openChurnMonth(month) {
+        const [year, monthNumber] = month.split('-').map(Number);
+        this.granularity = 'month';
+        this.year = year;
+        this.month = monthNumber;
+        this.view = 'subscribers';
+        this.lost.open = true;
+        this.$nextTick(() => this.goToSection('subscribers-lost', true));
+        return this.fetchLost();
     },
 
     async fetchLost() {
-        this.lost.loading = true;
-        this.lost.error = null;
+        const query = this.filterParams().toString();
+        if (this.lost.query === query && !this.lost.error) return;
+        const request = ++this.lostRequest;
+        this.lost = { ...this.lost, query, loading: true, error: null, rows: [], total: 0, returned: 0, summary: {} };
         try {
-            const res = await fetch(`/api/metrics/churned-subscriptions?${this.filterParams().toString()}`, {
+            const res = await fetch(`/api/metrics/churned-subscriptions?${query}`, {
                 headers: { Accept: 'application/json' },
             });
             // An empty list on failure would read as "nobody churned", which is
             // a claim, not an error state.
             if (!res.ok) throw new Error(`Could not load the list (HTTP ${res.status}).`);
             const data = await res.json();
+            if (this.lostRequest !== request) return;
             this.lost = {
                 ...this.lost,
                 rows: data.rows ?? [],
@@ -649,9 +822,9 @@ export default (config = {}) => ({
                 summary: data.summary ?? {},
             };
         } catch (e) {
-            this.lost.error = e.message;
+            if (this.lostRequest === request) this.lost.error = e.message;
         } finally {
-            this.lost.loading = false;
+            if (this.lostRequest === request) this.lost.loading = false;
         }
     },
 
@@ -675,12 +848,6 @@ export default (config = {}) => ({
 
     cs() {
         return this.cancelSurvey.data ?? { surveys: 0, reasons: [], satisfaction: {}, would_return: {}, retention: {}, rows: [] };
-    },
-
-    /** Bar width for a reason, scaled to the most common one. */
-    cancelReasonWidth(row) {
-        const peak = Math.max(...this.cs().reasons.map((r) => r.count), 0);
-        return peak ? `${Math.max(2, (row.count / peak) * 100).toFixed(1)}%` : '0%';
     },
 
     /** Click a reason to list who gave it; click it again to clear. */
@@ -785,20 +952,6 @@ export default (config = {}) => ({
         return r.returned_status === 'active' ? 'still active' : `now ${r.returned_status}`;
     },
 
-    returnStateClass(r) {
-        return r.returned_status === 'active'
-            ? 'bg-emerald-50 text-emerald-700'
-            : 'bg-slate-100 text-slate-500';
-    },
-
-    returnBadgeClass(r) {
-        if (r.returned === null) return 'bg-slate-100 text-slate-400';
-        if (!r.returned) return 'text-slate-300';
-        // A same-day restart is a plan change, not a recovered customer.
-        if (r.same_day_switch) return 'bg-sky-50 text-sky-700';
-        return 'bg-emerald-50 text-emerald-700';
-    },
-
     /**
      * A stored "Y-m-d H:i:s" GMT stamp as an instant. Dates are shown on the
      * UK calendar: 23:30 GMT on 30 Sep is 1 Oct to the business.
@@ -825,6 +978,7 @@ export default (config = {}) => ({
     },
 
     async fetchUpsell() {
+        const request = ++this.upsellRequest;
         this.upsellLoading = true;
         this.upsellError = null;
         try {
@@ -837,13 +991,14 @@ export default (config = {}) => ({
             // "nobody converted", which is a very different claim.
             if (!res.ok) throw new Error(`Could not load the list (HTTP ${res.status}).`);
             const data = await res.json();
+            if (request !== this.upsellRequest) return;
             this.upsell = { rows: data.customers ?? [], summary: data.summary ?? {}, total: data.total ?? 0 };
-            this.upsellShown = 25;
         } catch (e) {
+            if (request !== this.upsellRequest) return;
             this.upsellError = e.message ?? 'Could not load the list.';
             this.upsell = { rows: [], summary: {}, total: 0 };
         } finally {
-            this.upsellLoading = false;
+            if (request === this.upsellRequest) this.upsellLoading = false;
         }
     },
 
@@ -873,10 +1028,6 @@ export default (config = {}) => ({
         const parts = [c.one_time_medium, c.one_time_campaign, c.one_time_attribution]
             .filter((v) => v && v.toLowerCase() !== 'null' && v.toLowerCase() !== source);
         return [...new Set(parts)].join(' · ');
-    },
-
-    upsellVisible() {
-        return this.upsellMatches().slice(0, this.upsellShown);
     },
 
     /** Format a stored "Y-m-d H:i:s" GMT stamp as its UK calendar date. */
@@ -975,11 +1126,6 @@ export default (config = {}) => ({
         this.fetchTrend().catch(() => {});
     },
 
-    toggleTrendYoY() {
-        this.trendYoY = !this.trendYoY;
-        this.fetchTrend().catch(() => {});
-    },
-
     /** Enough history for a year-on-year overlay to have anything to say. */
     canCompareYear() {
         return (this.chartLabels ?? []).length > 12 && this.granularity === 'month';
@@ -990,6 +1136,23 @@ export default (config = {}) => ({
         if (unit === 'currency') return this.money(v);
         if (unit === 'percent') return `${v}%`;
         return new Intl.NumberFormat('en-GB').format(v);
+    },
+
+    animateWorkspace(element, frames, duration) {
+        if (!element.animate || window.matchMedia('(prefers-reduced-motion: reduce), print').matches) return;
+        for (const animation of element.getAnimations()) animation.cancel();
+        element.animate(frames, { duration, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+    },
+
+    renderMetric(element, value) {
+        if (element.textContent === value) return;
+        element.textContent = value;
+        if (value !== '—' && element.getClientRects().length) {
+            this.animateWorkspace(element, [
+                { opacity: .25, transform: 'translateY(6px)' },
+                { opacity: 1, transform: 'translateY(0)' },
+            ], 420);
+        }
     },
 
     /** The same, shortened: an axis has no room for £4,984.16 twelve times. */
@@ -1048,13 +1211,22 @@ export default (config = {}) => ({
                         label: s.label,
                         data: (s.values ?? []).slice(from),
                         borderColor: color,
-                        backgroundColor: split ? color : 'rgba(212, 102, 129, 0.22)',
+                        backgroundColor: split ? color : ({ chart }) => {
+                            const area = chart.chartArea;
+                            if (!area) return 'rgba(212, 102, 129, 0.16)';
+                            const gradient = chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
+                            gradient.addColorStop(0, 'rgba(212, 102, 129, 0.28)');
+                            gradient.addColorStop(1, 'rgba(212, 102, 129, 0.02)');
+                            return gradient;
+                        },
                         tension: 0.3,
                         // One line reads well as an area; six areas drawn over
                         // each other read as mud.
                         fill: !split,
                         borderWidth: 2,
-                        pointRadius: split ? 2 : 3,
+                        pointRadius: split ? 2 : 0,
+                        pointHoverRadius: 5,
+                        borderRadius: 5,
                         // Ratios and net revenue are null where the month has
                         // no denominator; join across rather than break.
                         spanGaps: true,
@@ -1065,21 +1237,37 @@ export default (config = {}) => ({
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                animation: false,
                 interaction: { mode: 'index', intersect: false },
                 plugins: {
-                    legend: { display: true, labels: { boxWidth: 10, usePointStyle: true } },
+                    legend: { display: split || this.trendYoY, position: 'bottom', labels: { boxWidth: 8, usePointStyle: true } },
                     tooltip: {
                         callbacks: { label: (c) => `${c.dataset.label}: ${this.trendValueLabel(c.parsed.y, unit)}` },
                     },
                 },
                 scales: {
-                    x: { grid: { display: false } },
+                    x: {
+                        grid: { display: false },
+                        border: { display: false },
+                        ticks: { maxRotation: 0, maxTicksLimit: 8, padding: 8 },
+                    },
                     // A rate lives in a narrow band near its own level; forcing
                     // its axis to zero flattens every move that matters.
-                    y: { beginAtZero: unit !== 'percent', ticks: { callback: (v) => this.axisLabel(v, unit) } },
+                    y: {
+                        beginAtZero: unit !== 'percent',
+                        border: { display: false, dash: [3, 4] },
+                        grid: { color: 'rgba(148, 163, 184, 0.23)' },
+                        ticks: { maxTicksLimit: 6, padding: 8, callback: (v) => this.axisLabel(v, unit) },
+                    },
                 },
             },
         });
+        if (this.view === 'overview' && shownKeys.length > 1) {
+            this.animateWorkspace(ctx, [
+                { clipPath: 'inset(0 100% 0 0)' },
+                { clipPath: 'inset(0 0 0 0)' },
+            ], 590);
+        }
     },
 
     /**
@@ -1196,6 +1384,7 @@ export default (config = {}) => ({
         return {
             responsive: true,
             maintainAspectRatio: false,
+            animation: false,
             cutout: '70%',
             plugins: { legend: { display: false }, tooltip: { enabled: false } },
             onHover: (event, elements, chart) => {
@@ -1277,14 +1466,16 @@ export default (config = {}) => ({
     renderChartsFor(view) {
         this.$nextTick(() => {
             if (view === 'overview') this.fetchTrend().catch(() => {});
-            if (view === 'revenue') { this.renderRevenueDonut(); this.renderMrrChart(); }
-            if (view === 'subscribers' || view === 'retention') this.renderHistoryCharts();
         });
     },
 
     // --- monthly history charts (growth, churn rate, NRR) ---
     historyRows() {
         return this.churn.rows ?? [];
+    },
+
+    latestHistoryRow() {
+        return this.historyRows().at(-1) ?? {};
     },
 
     historyLabels() {
@@ -1311,8 +1502,25 @@ export default (config = {}) => ({
     },
 
     /** Bars get the same treatment as the dashed segment: faded, not missing. */
-    barColors(solid, faded) {
-        return this.historyRows().map((r) => (r.partial ? faded : solid));
+    growthColors(canvas, solid, faded) {
+        const tile = document.createElement('canvas');
+        tile.width = tile.height = 8;
+        const ink = tile.getContext('2d');
+        ink.fillStyle = faded;
+        ink.fillRect(0, 0, 8, 8);
+        ink.strokeStyle = solid;
+        ink.globalAlpha = .6;
+        ink.lineWidth = 1.4;
+        ink.beginPath();
+        ink.moveTo(-4, 4);
+        ink.lineTo(4, -4);
+        ink.moveTo(0, 8);
+        ink.lineTo(8, 0);
+        ink.moveTo(4, 12);
+        ink.lineTo(12, 4);
+        ink.stroke();
+        const striped = canvas.getContext('2d').createPattern(tile, 'repeat') ?? faded;
+        return this.historyRows().map((row) => row.partial ? striped : solid);
     },
 
     /**
@@ -1348,25 +1556,92 @@ export default (config = {}) => ({
         };
     },
 
-    toggleSmoothing() {
-        this.smoothRates = !this.smoothRates;
+    setRateSmoothing(enabled) {
+        if (this.smoothRates === enabled) return;
+        this.smoothRates = enabled;
         this.renderChurnRateChart();
         this.renderNrrChart();
     },
 
-    /** Shared axis styling for the two percentage charts. */
-    percentScales(beginAtZero) {
+    historyChartMotion(canvas, stagger = false) {
+        if (window.matchMedia('(prefers-reduced-motion: reduce), print').matches) return { animation: false };
+        const bounds = canvas.getBoundingClientRect();
+        if (!bounds.height || bounds.bottom <= 0 || bounds.top >= window.innerHeight) return { animation: false };
+
+        const delay = stagger ? ({ dataIndex }) => Math.min((dataIndex ?? 0) * 35, 385) : 0;
+        return { animation: { duration: 720, easing: 'easeOutQuart', delay } };
+    },
+
+    startHistoryChart(chart) {
+        if (!chart.options.animation) return;
+        chart.stop();
+        chart.reset();
+        chart.update();
+    },
+
+    historyLegend() {
         return {
-            x: { grid: { display: false } },
-            y: { beginAtZero, ticks: { callback: (v) => `${v}%` } },
+            position: 'bottom',
+            labels: { boxWidth: 8, boxHeight: 8, usePointStyle: true, padding: 14 },
         };
     },
 
-    renderHistoryCharts() {
-        this.renderGrowthChart();
-        this.renderChurnRateChart();
-        this.renderNrrChart();
-        this.renderMrrChart();
+    historyTooltip(format) {
+        return {
+            cornerRadius: 10,
+            padding: 11,
+            usePointStyle: true,
+            callbacks: { label: (item) => `${item.dataset.label}: ${format(item.parsed.y)}` },
+        };
+    },
+
+    historyGuide: {
+        id: 'historyGuide',
+        afterDatasetsDraw(chart) {
+            const [active] = chart.getActiveElements();
+            if (!active) return;
+
+            const { ctx, chartArea } = chart;
+            const { x } = active.element;
+            ctx.save();
+            ctx.strokeStyle = 'rgba(100, 116, 139, 0.45)';
+            ctx.setLineDash([3, 4]);
+            ctx.beginPath();
+            ctx.moveTo(x, chartArea.top);
+            ctx.lineTo(x, chartArea.bottom);
+            ctx.stroke();
+            ctx.restore();
+        },
+    },
+
+    historyAxis({ percent = false, beginAtZero = true } = {}) {
+        return {
+            x: {
+                grid: { display: false },
+                border: { display: false },
+                ticks: { maxRotation: 0, maxTicksLimit: 7, padding: 7 },
+            },
+            y: {
+                beginAtZero,
+                border: { display: false, dash: [3, 4] },
+                grid: { color: 'rgba(148, 163, 184, 0.26)' },
+                ticks: {
+                    maxTicksLimit: 6, padding: 7,
+                    callback: (value) => percent ? `${value}%` : this.axisLabel(value, 'count'),
+                },
+            },
+        };
+    },
+
+    historyGradient(top, bottom) {
+        return ({ chart }) => {
+            const area = chart.chartArea;
+            if (!area) return top;
+            const gradient = chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
+            gradient.addColorStop(0, top);
+            gradient.addColorStop(1, bottom);
+            return gradient;
+        };
     },
 
     /**
@@ -1377,10 +1652,11 @@ export default (config = {}) => ({
     renderMrrChart() {
         const ctx = this.$refs.mrrCanvas;
         const rows = this.historyRows();
-        if (!ctx || !rows.length) return;
+        if (!ctx?.getClientRects().length || !rows.length) return;
 
-        if (this.mrrChart) this.mrrChart.destroy();
-        this.mrrChart = new window.Chart(ctx, {
+        window.Chart.getChart(ctx)?.destroy();
+        const axis = this.historyAxis();
+        const chart = new window.Chart(ctx, {
             type: 'line',
             data: {
                 labels: this.historyLabels(),
@@ -1389,7 +1665,7 @@ export default (config = {}) => ({
                         label: 'MRR',
                         data: rows.map((r) => r.mrr),
                         borderColor: '#61bac0',
-                        backgroundColor: 'rgba(97, 186, 192, 0.18)',
+                        backgroundColor: this.historyGradient('rgba(97, 186, 192, 0.26)', 'rgba(97, 186, 192, 0.02)'),
                         borderWidth: 2,
                         fill: true,
                         tension: 0.3,
@@ -1413,23 +1689,25 @@ export default (config = {}) => ({
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                ...this.historyChartMotion(ctx),
                 interaction: { mode: 'index', intersect: false },
                 plugins: {
-                    legend: { display: true, labels: { boxWidth: 10, usePointStyle: true } },
-                    tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${this.money(c.parsed.y)}` } },
+                    legend: this.historyLegend(),
+                    tooltip: this.historyTooltip((value) => this.money(value)),
                 },
                 scales: {
-                    x: { grid: { display: false } },
-                    y: { beginAtZero: true, ticks: { callback: (v) => this.axisLabel(v, 'currency') } },
+                    x: axis.x,
+                    y: { ...axis.y, ticks: { ...axis.y.ticks, callback: (v) => this.axisLabel(v, 'currency') } },
                     per: {
                         position: 'right',
                         beginAtZero: true,
                         grid: { display: false },
-                        ticks: { callback: (v) => this.axisLabel(v, 'currency') },
+                        ticks: { maxTicksLimit: 6, callback: (v) => this.axisLabel(v, 'currency') },
                     },
                 },
             },
         });
+        this.startHistoryChart(chart);
     },
 
     /**
@@ -1439,11 +1717,12 @@ export default (config = {}) => ({
     renderGrowthChart() {
         const ctx = this.$refs.growthCanvas;
         const rows = this.historyRows();
-        if (!ctx || !rows.length) return;
+        if (!ctx?.getClientRects().length || !rows.length || this.view !== 'subscribers') return;
 
-        if (this.growthChart) this.growthChart.destroy();
-        this.growthChart = new window.Chart(ctx, {
+        window.Chart.getChart(ctx)?.destroy();
+        const chart = new window.Chart(ctx, {
             type: 'bar',
+            plugins: [this.historyGuide],
             data: {
                 labels: this.historyLabels(),
                 datasets: [
@@ -1454,17 +1733,21 @@ export default (config = {}) => ({
                         yAxisID: 'level',
                         borderColor: '#334155',
                         backgroundColor: '#334155',
-                        borderWidth: 2,
+                        borderWidth: 2.6,
                         tension: 0.3,
-                        pointRadius: 2,
+                        pointRadius: 2.5,
+                        pointHoverRadius: 5,
+                        pointBorderColor: '#fff',
+                        pointBorderWidth: 1.4,
                         segment: this.partialSegment(),
                         order: 0,
                     },
                     {
                         label: 'New',
                         data: rows.map((r) => r.new),
-                        backgroundColor: this.barColors('#61bac0', 'rgba(97, 186, 192, 0.35)'),
-                        borderRadius: 3,
+                        backgroundColor: this.growthColors(ctx, '#61bac0', 'rgba(97, 186, 192, 0.20)'),
+                        maxBarThickness: 29,
+                        borderRadius: 6,
                         order: 1,
                     },
                     {
@@ -1472,8 +1755,9 @@ export default (config = {}) => ({
                         // read as one shape instead of two columns to subtract.
                         label: 'Churned',
                         data: rows.map((r) => -r.churned),
-                        backgroundColor: this.barColors('#d46681', 'rgba(212, 102, 129, 0.35)'),
-                        borderRadius: 3,
+                        backgroundColor: this.growthColors(ctx, '#d46681', 'rgba(212, 102, 129, 0.20)'),
+                        maxBarThickness: 29,
+                        borderRadius: 6,
                         order: 1,
                     },
                 ],
@@ -1481,36 +1765,40 @@ export default (config = {}) => ({
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                ...this.historyChartMotion(ctx, true),
                 interaction: { mode: 'index', intersect: false },
                 plugins: {
-                    legend: { display: true, labels: { boxWidth: 10, usePointStyle: true } },
+                    legend: this.historyLegend(),
                     // Churn is plotted negative; reporting it that way in the
                     // tooltip would read as a negative number of people.
-                    tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${Math.abs(c.parsed.y)}` } },
+                    tooltip: this.historyTooltip((value) => this.listCount(Math.abs(value))),
                 },
                 scales: {
-                    x: { stacked: true, grid: { display: false } },
-                    y: { stacked: true, title: { display: true, text: 'New / churned' } },
+                    x: { ...this.historyAxis().x, stacked: true },
+                    y: { ...this.historyAxis().y, stacked: true },
                     level: {
                         position: 'right',
                         beginAtZero: true,
                         grid: { display: false },
-                        title: { display: true, text: 'Active' },
+                        border: { display: false },
+                        ticks: { maxTicksLimit: 5, padding: 7 },
                     },
                 },
             },
         });
+        this.startHistoryChart(chart);
     },
 
     /** Monthly churn: real losses solid, gross (incl. never-billed) dashed. */
     renderChurnRateChart() {
         const ctx = this.$refs.churnRateCanvas;
         const rows = this.historyRows();
-        if (!ctx || !rows.length) return;
+        if (!ctx?.getClientRects().length || !rows.length || this.view !== 'retention') return;
 
-        if (this.churnRateChart) this.churnRateChart.destroy();
-        this.churnRateChart = new window.Chart(ctx, {
+        window.Chart.getChart(ctx)?.destroy();
+        const chart = new window.Chart(ctx, {
             type: 'line',
+            plugins: [this.historyGuide],
             data: {
                 labels: this.historyLabels(),
                 datasets: [
@@ -1518,11 +1806,15 @@ export default (config = {}) => ({
                         label: 'Real churn',
                         data: rows.map((r) => r.churn_net),
                         borderColor: '#d46681',
-                        backgroundColor: 'rgba(212, 102, 129, 0.15)',
-                        borderWidth: 2,
+                        backgroundColor: this.historyGradient('rgba(212, 102, 129, 0.33)', 'rgba(212, 102, 129, 0.03)'),
+                        borderWidth: 2.6,
                         fill: true,
                         tension: 0.3,
-                        pointRadius: 2,
+                        pointRadius: 2.5,
+                        pointHoverRadius: 5,
+                        pointBackgroundColor: '#d46681',
+                        pointBorderColor: '#fff',
+                        pointBorderWidth: 1.4,
                         spanGaps: true,
                         segment: this.partialSegment(),
                     },
@@ -1544,25 +1836,28 @@ export default (config = {}) => ({
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                ...this.historyChartMotion(ctx),
                 interaction: { mode: 'index', intersect: false },
                 plugins: {
-                    legend: { display: true, labels: { boxWidth: 10, usePointStyle: true } },
-                    tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${c.parsed.y}%` } },
+                    legend: this.historyLegend(),
+                    tooltip: this.historyTooltip((value) => this.churnRateLabel(value)),
                 },
-                scales: this.percentScales(true),
+                scales: this.historyAxis({ percent: true }),
             },
         });
+        this.startHistoryChart(chart);
     },
 
     /** NRR against the 100% line: below it the book leaks faster than it grows. */
     renderNrrChart() {
         const ctx = this.$refs.nrrCanvas;
         const rows = this.historyRows();
-        if (!ctx || !rows.length) return;
+        if (!ctx?.getClientRects().length || !rows.length || this.view !== 'retention') return;
 
-        if (this.nrrChart) this.nrrChart.destroy();
-        this.nrrChart = new window.Chart(ctx, {
+        window.Chart.getChart(ctx)?.destroy();
+        const chart = new window.Chart(ctx, {
             type: 'line',
+            plugins: [this.historyGuide],
             data: {
                 labels: this.historyLabels(),
                 datasets: [
@@ -1570,11 +1865,15 @@ export default (config = {}) => ({
                         label: 'Net revenue retention',
                         data: rows.map((r) => r.nrr),
                         borderColor: '#61bac0',
-                        backgroundColor: 'rgba(97, 186, 192, 0.16)',
-                        borderWidth: 2,
+                        backgroundColor: this.historyGradient('rgba(97, 186, 192, 0.34)', 'rgba(97, 186, 192, 0.03)'),
+                        borderWidth: 2.6,
                         fill: true,
                         tension: 0.3,
-                        pointRadius: 2,
+                        pointRadius: 2.5,
+                        pointHoverRadius: 5,
+                        pointBackgroundColor: '#61bac0',
+                        pointBorderColor: '#fff',
+                        pointBorderWidth: 1.4,
                         spanGaps: true,
                         segment: this.partialSegment(),
                     },
@@ -1594,28 +1893,35 @@ export default (config = {}) => ({
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                ...this.historyChartMotion(ctx),
                 interaction: { mode: 'index', intersect: false },
                 plugins: {
-                    legend: { display: true, labels: { boxWidth: 10, usePointStyle: true } },
-                    tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${c.parsed.y}%` } },
+                    legend: this.historyLegend(),
+                    tooltip: this.historyTooltip((value) => this.churnRateLabel(value)),
                 },
                 // Not zero-based: NRR lives near 100, and a 0-100 axis flattens
                 // every move that matters into one straight line.
-                scales: this.percentScales(false),
+                scales: this.historyAxis({ percent: true, beginAtZero: false }),
             },
         });
+        this.startHistoryChart(chart);
     },
 
     renderRevenueDonut() {
         const ctx = this.$refs.revenueCanvas;
-        if (!ctx) return;
-        const data = [this.metrics.subscription_revenue || 0, this.metrics.one_time_revenue || 0];
-        if (this.revenueChart) this.revenueChart.destroy();
-        this.revenueChart = new window.Chart(ctx, {
+        if (!ctx?.getClientRects().length || this.paidRevenueTotal <= 0) return;
+        const data = [Number(this.metrics.subscription_revenue || 0), Number(this.metrics.one_time_revenue || 0)];
+        window.Chart.getChart(ctx)?.destroy();
+        this.clearDonut('revenue');
+        new window.Chart(ctx, {
             type: 'doughnut',
             data: { labels: ['Subscription', 'One-time'], datasets: [{ data, backgroundColor: ['#d46681', '#61bac0'], borderWidth: 0, hoverOffset: 6 }] },
-            options: this.donutOptions('revenue'),
+            options: { ...this.donutOptions('revenue'), ...this.historyChartMotion(ctx) },
         });
+    },
+
+    get paidRevenueTotal() {
+        return Number(this.metrics.subscription_revenue || 0) + Number(this.metrics.one_time_revenue || 0);
     },
 
     /** Percentage share of a value within a whole (rounded). */
@@ -1662,10 +1968,11 @@ export default (config = {}) => ({
     async refreshKlaviyo() {
         this.klaviyoRefreshing = true;
         try {
-            await fetch(`/api/klaviyo/refresh?${this.filterParams().toString()}`, {
+            const response = await fetch(`/api/klaviyo/refresh?${this.filterParams().toString()}`, {
                 method: 'POST',
                 headers: { Accept: 'application/json', 'X-CSRF-TOKEN': this.csrf() },
             });
+            if (!response.ok) throw new Error('Klaviyo refresh request failed.');
             this.klaviyo.state = 'syncing';
             this.klaviyoPolls = 0;
             setTimeout(() => this.fetchKlaviyo(true), 4000);
@@ -1684,15 +1991,43 @@ export default (config = {}) => ({
         return new Intl.NumberFormat('en-GB').format(v);
     },
 
-    /** The cells for the cohort grid's current view; null = not happened yet. */
-    cohortCells(row) {
-        return (this.cohortMode === 'activity' ? row.activity : row.cells) ?? [];
+    cohortCell(row, offset) {
+        const survival = row.cells?.[offset];
+        const cell = this.cohortMode === 'activity' ? row.activity?.[offset] : survival;
+        // Activity supplies zeroes even for future months. The survival
+        // timeline establishes which months have happened in the dataset.
+        return survival && cell ? { ...cell, partial: survival.partial } : null;
+    },
+
+    selectCohortCell(row, offset) {
+        this.cohortSelection = { cohort: row.cohort, offset };
+    },
+
+    isSelectedCohortCell(row, offset) {
+        return this.cohortSelection?.cohort === row.cohort && this.cohortSelection.offset === offset;
+    },
+
+    get selectedCohortDetail() {
+        if (!this.cohortSelection) return null;
+        const { cohort, offset } = this.cohortSelection;
+        const row = this.cohorts.rows.find((item) => item.cohort === cohort);
+        const cell = row && this.cohortCell(row, offset);
+        return cell ? { ...cell, cohort, size: row.size, offset } : null;
+    },
+
+    cohortObservationLabel(ym, offset) {
+        const [year, month] = ym.split('-').map(Number);
+        return new Date(year, month - 1 + offset, 1).toLocaleString('en-GB', { month: 'long', year: 'numeric' });
     },
 
     // --- cohort heatmap cell styling ---
     cohortStyle(pct) {
-        const alpha = pct > 0 ? (pct / 100) * 0.82 + 0.08 : 0;
-        return `background-color: rgba(212,102,129,${alpha.toFixed(2)}); color: ${pct > 75 ? '#ffffff' : '#334155'};`;
+        const tint = this.cohortMode === 'activity' ? 'var(--color-teal-500)' : 'var(--color-indigo-500)';
+        const strength = pct > 0 ? 14 + pct * .78 : 0;
+        return {
+            backgroundColor: `color-mix(in srgb, ${tint} ${strength}%, var(--color-slate-50))`,
+            color: 'var(--color-slate-900)',
+        };
     },
 
     cohortMonthLabel(ym) {
@@ -1790,27 +2125,21 @@ export default (config = {}) => ({
         return v === 0 || v === '0';
     },
 
-    // --- sticky section nav ---
-    activeSection: '',
+    goToSection(id, focus = false) {
+        const section = document.getElementById(id);
+        if (!section) return;
 
-    /** Highlight whichever section heading is nearest the top of the viewport. */
-    trackSections() {
-        const ids = Array.from(document.querySelectorAll('[data-section]'));
-        if (!ids.length) return;
+        const panel = section.closest('[role="tabpanel"]');
+        if (panel) {
+            const tab = document.getElementById(panel.getAttribute('aria-labelledby'));
+            if (tab?.getAttribute('aria-selected') === 'false') tab.click();
+        }
 
-        const pick = () => {
-            let current = ids[0]?.dataset.section ?? '';
-            for (const el of ids) {
-                if (el.getBoundingClientRect().top <= 120) current = el.dataset.section;
-            }
-            this.activeSection = current;
-        };
-
-        pick();
-        window.addEventListener('scroll', pick, { passive: true });
-    },
-
-    goToSection(id) {
-        document.querySelector(`[data-section="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        requestAnimationFrame(() => {
+            if (!section.getClientRects().length) return;
+            if (focus) section.focus({ preventScroll: true });
+            const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            section.scrollIntoView({ behavior: reducedMotion ? 'instant' : 'smooth', block: 'start' });
+        });
     },
 });

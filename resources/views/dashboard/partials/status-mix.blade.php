@@ -18,18 +18,18 @@
 <div>
     <div class="flex items-baseline justify-between gap-3">
         <div>
-            <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Live book</p>
-            <p class="text-3xl font-bold tracking-tight text-slate-900" x-text="liveBookTotal()"></p>
+            <p class="text-[10px] font-semibold uppercase tracking-wider text-ui-muted">Live book</p>
+            <p class="text-3xl font-semibold tracking-tight text-ui-heading" x-text="liveBookTotal()"></p>
         </div>
-        <p class="text-right text-[11px] text-slate-400" x-text="periodEndNote()"></p>
+        <p class="text-right text-[11px] text-ui-muted" x-text="periodEndNote()"></p>
     </div>
 
     {{-- One bar, proportional. Comparing arcs of a ring is harder than
          comparing lengths on a shared baseline, and this fits in a third of
          the height. --}}
-    <div class="mt-3 flex h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
+    <div class="mt-3 flex h-3 w-full overflow-hidden rounded-ui-pill bg-slate-100">
         <template x-for="row in liveStatusRows()" :key="row.status">
-            <div class="h-full transition-all duration-300 first:rounded-l-full last:rounded-r-full"
+            <div class="status-meter h-full rounded-ui-pill transition-[width] duration-500"
                  :style="`width: ${row.pct}%; background: ${row.color}`"
                  :title="`${row.label}: ${row.count}`"></div>
         </template>
@@ -38,25 +38,25 @@
     <div class="mt-3 space-y-1.5">
         <template x-for="row in liveStatusRows()" :key="row.status">
             <div class="flex items-center gap-2.5 text-sm">
-                <span class="h-2.5 w-2.5 shrink-0 rounded-full" :style="`background: ${row.color}`"></span>
-                <span class="flex-1 truncate text-slate-600" x-text="row.label"></span>
-                <span class="w-12 text-right font-semibold tabular-nums text-slate-900" x-text="row.count"></span>
-                <span class="w-12 text-right text-xs tabular-nums text-slate-400" x-text="`${row.pct}%`"></span>
+                <span class="h-2.5 w-2.5 shrink-0 rounded-ui-pill" :style="`background: ${row.color}`"></span>
+                <span class="flex-1 truncate text-ui-secondary" x-text="row.label"></span>
+                <span class="w-12 text-right font-semibold tabular-nums text-ui-heading" x-text="row.count"></span>
+                <span class="w-12 text-right text-xs tabular-nums text-ui-muted" x-text="`${row.pct}%`"></span>
             </div>
         </template>
-        <p x-show="! liveStatusRows().length" x-cloak class="py-2 text-sm text-slate-400">
+        <p x-show="! liveStatusRows().length" x-cloak class="py-2 text-sm text-ui-muted">
             No live subscriptions in this period.
         </p>
     </div>
 
     {{-- Ended subscriptions are cumulative, so they are reported, not plotted. --}}
     <div class="mt-3 flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
-        <span class="text-xs text-slate-500">
+        <span class="text-xs text-ui-muted">
             Ended all-time
             @unless ($compact)
-                <span class="text-slate-400">· cumulative, so not comparable with the live states above</span>
+                <span class="text-ui-muted">· cumulative, so not comparable with the live states above</span>
             @endunless
         </span>
-        <span class="shrink-0 text-sm font-semibold tabular-nums text-slate-500" x-text="endedStatusTotal()"></span>
+        <span class="shrink-0 text-sm font-semibold tabular-nums text-ui-muted" x-text="endedStatusTotal()"></span>
     </div>
 </div>

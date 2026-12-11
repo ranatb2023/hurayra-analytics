@@ -1,32 +1,28 @@
 @extends('layouts.app')
 
-@section('title', 'Data Health — Hurayra Analytics')
+@section('title', 'Data Health — Hurayra Pet Foods Analytics')
 @section('heading', 'Data Health')
+@section('description', 'Review data quality checks and export rows to verify against WooCommerce.')
 
 @section('content')
-<div class="mx-auto max-w-6xl space-y-6">
-    <p class="text-sm text-slate-500">
-        Rows the metrics leave out, or that could mislead them. Each list can be exported and checked against
-        WooCommerce. Nothing here changes any data.
-    </p>
-
+<div data-workspace-page class="space-y-5">
     {{-- Summary: one tile per check. --}}
-    <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+    <nav aria-label="Jump to a data check" class="supporting-grid">
         @foreach ($sections as $key => $s)
-            <a href="#{{ $key }}" class="rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm transition hover:border-slate-300">
+            <a href="#{{ $key }}" class="flex min-h-24 flex-col justify-between gap-2 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition hover:border-slate-300 hover:shadow-md">
                 <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">{{ $s['title'] }}</p>
                 <p class="mt-1 text-2xl font-bold tabular-nums {{ $key !== 'status_counts' && $s['count'] > 0 ? 'text-amber-600' : 'text-slate-900' }}">
                     {{ number_format($s['count']) }}
                 </p>
             </a>
         @endforeach
-    </div>
+    </nav>
 
     @foreach ($sections as $key => $s)
-        <section id="{{ $key }}" class="overflow-hidden rounded-2xl border border-slate-200/70 bg-white shadow-sm">
+        <section id="{{ $key }}" class="page-anchor overflow-hidden rounded-2xl border border-slate-200/70 bg-white shadow-sm">
             <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 p-5">
                 <div class="min-w-0">
-                    <h2 class="text-sm font-bold text-slate-700">
+                    <h2 id="{{ $key }}-title" class="text-base font-bold text-slate-700">
                         {{ $s['title'] }} <span class="font-medium text-slate-400">· {{ number_format($s['count']) }}</span>
                     </h2>
                     <p class="mt-1 text-xs text-slate-500">{{ $s['description'] }}</p>
@@ -47,7 +43,7 @@
                 </div>
             @endisset
 
-            <div class="max-h-96 overflow-auto">
+            <div role="region" aria-labelledby="{{ $key }}-title" tabindex="0" class="max-h-[28rem] overflow-auto">
                 <table class="min-w-full text-sm">
                     <thead class="sticky top-0 bg-slate-50/95 text-left text-xs font-semibold uppercase tracking-wider text-slate-400">
                         <tr>

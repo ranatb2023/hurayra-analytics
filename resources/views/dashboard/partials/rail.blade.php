@@ -20,22 +20,21 @@
     ];
 
     $onDashboard = request()->routeIs('dashboard');
-    $itemClass = 'flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition whitespace-nowrap';
-    $idle = 'text-slate-400 hover:bg-white/5 hover:text-white';
+    $itemClass = 'workspace-nav-item flex min-h-10 w-full items-center gap-2.5 rounded-ui-row px-3 py-2 text-sm font-semibold whitespace-nowrap';
 @endphp
 
 @foreach ($railViews as $key => $v)
     @if ($onDashboard)
         <button type="button" @click="view = '{{ $key }}'"
                 class="{{ $itemClass }}"
-                :class="view === '{{ $key }}' ? 'bg-white/10 text-white' : '{{ $idle }}'">
+                :aria-current="view === '{{ $key }}' ? 'page' : null">
             <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" d="{{ $v['icon'] }}" />
             </svg>
             <span>{{ $v['label'] }}</span>
         </button>
     @else
-        <a href="{{ route('dashboard', ['view' => $key]) }}" class="{{ $itemClass }} {{ $idle }}">
+        <a href="{{ route('dashboard', ['view' => $key]) }}" class="{{ $itemClass }}">
             <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" d="{{ $v['icon'] }}" />
             </svg>

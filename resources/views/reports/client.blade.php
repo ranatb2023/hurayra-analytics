@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Client Report — {{ $period->label }}</title>
+    <title>Client Report — Hurayra Pet Foods — {{ $period->label }}</title>
     <link rel="icon" type="image/svg+xml" href="{{ asset('assets/img/favicon.svg') }}">
     @vite(['resources/css/app.css'])
     <style>
@@ -45,24 +45,25 @@
 <body class="h-full text-slate-800 antialiased">
 
     {{-- Toolbar (screen only) --}}
-    <div class="no-print sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-6 py-3">
-        <span class="text-sm font-medium text-slate-500">Client report</span>
-        <div class="flex items-center gap-2">
+    <div class="no-print sticky top-0 z-10 border-b border-slate-200 bg-white">
+        <div class="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-6">
             <a href="{{ route('dashboard') }}" class="rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50">Back to dashboard</a>
-            <button onclick="window.print()" class="rounded-lg bg-indigo-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-indigo-500">Download / Save as PDF</button>
+            <button type="button" onclick="window.print()" class="rounded-lg bg-indigo-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-indigo-500">Print / Save as PDF</button>
         </div>
     </div>
 
-    <div class="mx-auto my-6 max-w-3xl bg-white p-8 shadow-sm print:my-0 print:max-w-none print:p-0 print:shadow-none">
+    <main class="client-report-sheet mx-3 my-4 max-w-4xl rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:mx-6 sm:my-6 sm:p-8 lg:mx-auto print:m-0 print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none">
 
         {{-- Header --}}
-        <div class="mb-6 flex items-start justify-between border-b border-slate-200 pb-5">
-            <div class="flex items-center gap-3">
-                <span class="inline-flex items-center rounded-xl bg-linear-to-br from-indigo-600 to-violet-700 px-3 py-2.5">
-                    <img src="{{ asset('assets/img/Hurayra-svg-updated.webp') }}" alt="Hurayra" class="h-6 w-auto">
-                </span>
+        <div class="mb-6 flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-5">
+            <div class="workspace-brand">
+                <img src="{{ asset('assets/img/favicon.svg') }}" width="48" height="48" alt="" class="workspace-brand-mark">
+                <div>
+                    <p class="workspace-brand-name">Hurayra Pet Foods</p>
+                    <h1 class="text-2xl font-semibold tracking-tight text-ui-heading">Client report</h1>
+                </div>
             </div>
-            <div class="text-right text-sm">
+            <div class="text-sm sm:text-right print:text-right">
                 <p class="font-semibold text-slate-800">{{ $period->label }}</p>
                 @if ($orderType)
                     <p class="text-xs font-semibold text-amber-700">{{ $orderType === 'trial' ? 'Trial packs only' : 'Normal orders only (trial packs excluded)' }}</p>
@@ -72,19 +73,19 @@
         </div>
 
         {{-- Key figures --}}
-        <div class="mb-6 grid grid-cols-4 gap-3">
+        <div class="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4 print:grid-cols-4">
             @php $keyFigures = [['Total Revenue', $gbp($m['total_revenue'])], ['Active Subscribers', number_format($m['subscribers_active'])], ['New Subscribers', number_format($m['new_subscribers'])], ['Completed Orders', number_format($m['completed'])]]; @endphp
             @foreach ($keyFigures as $kf)
                 <div class="rounded-xl bg-linear-to-br from-indigo-600 to-violet-700 p-4 text-white">
                     <p class="text-[10px] font-semibold uppercase tracking-wider text-indigo-200">{{ $kf[0] }}</p>
-                    <p class="mt-1 text-xl font-bold">{{ $kf[1] }}</p>
+                    <p class="mt-1 wrap-break-word text-xl font-bold tabular-nums">{{ $kf[1] }}</p>
                 </div>
             @endforeach
         </div>
 
         {{-- Subscriptions --}}
         <h2 class="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">Subscriptions</h2>
-        <div class="mb-6 grid grid-cols-3 gap-3">
+        <div class="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 print:grid-cols-3">
             @foreach ($subscriptionRows as $row)
                 <div class="rounded-xl border border-slate-200 p-3">
                     <p class="text-[12px] font-medium text-slate-500">{{ $row[0] }}</p>
@@ -102,7 +103,7 @@
 
         {{-- Retention & churn --}}
         <h2 class="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">Retention &amp; Churn</h2>
-        <div class="mb-2 grid grid-cols-4 gap-3">
+        <div class="mb-2 grid grid-cols-2 gap-3 sm:grid-cols-3 print:grid-cols-3">
             @foreach ($retentionRows as $row)
                 <div class="rounded-xl border border-slate-200 p-3">
                     <p class="text-[12px] font-medium text-slate-500">{{ $row[0] }}</p>
@@ -154,7 +155,7 @@
 
         {{-- Orders --}}
         <h2 class="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">Orders</h2>
-        <div class="mb-6 grid grid-cols-3 gap-3">
+        <div class="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 print:grid-cols-3">
             @foreach ($orderRows as $row)
                 <div class="rounded-xl border border-slate-200 p-3">
                     <p class="text-[12px] font-medium text-slate-500">{{ $row[0] }}</p>
@@ -191,37 +192,39 @@
             $historyRows = collect($history ?? [])->reject(fn ($r) => $r['partial'])->values();
         @endphp
         @if ($historyRows->isNotEmpty())
-            <h2 class="mb-2 mt-6 text-xs font-bold uppercase tracking-wider text-slate-500">The last 12 months</h2>
-            <table class="w-full border-collapse text-[11px]">
-                <thead>
-                    <tr class="border-b border-slate-200 text-left text-slate-500">
-                        <th class="py-1.5 font-semibold">Month</th>
-                        <th class="py-1.5 text-right font-semibold">New</th>
-                        <th class="py-1.5 text-right font-semibold">Lost</th>
-                        <th class="py-1.5 text-right font-semibold">Subscribers</th>
-                        <th class="py-1.5 text-right font-semibold">Churn</th>
-                        <th class="py-1.5 text-right font-semibold">NRR</th>
-                        <th class="py-1.5 text-right font-semibold">MRR</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach ($historyRows as $row)
-                        <tr class="border-b border-slate-100">
-                            <td class="py-1.5 font-medium text-slate-700">
-                                {{ \Carbon\CarbonImmutable::parse($row['month'].'-01')->format('M Y') }}
-                            </td>
-                            <td class="py-1.5 text-right tabular-nums text-slate-600">{{ number_format($row['new']) }}</td>
-                            <td class="py-1.5 text-right tabular-nums text-slate-600">{{ number_format($row['churned']) }}</td>
-                            <td class="py-1.5 text-right font-semibold tabular-nums text-slate-900">{{ number_format($row['active_end']) }}</td>
-                            <td class="py-1.5 text-right tabular-nums text-slate-600">{{ $pct($row['churn_net'] ?? null) }}</td>
-                            <td class="py-1.5 text-right tabular-nums text-slate-600">{{ $pct($row['nrr'] ?? null) }}</td>
-                            <td class="py-1.5 text-right tabular-nums text-slate-600">
-                                {{ $row['mrr'] === null ? '—' : $gbp($row['mrr']) }}
-                            </td>
+            <h2 id="report-history" class="mb-2 mt-6 text-xs font-bold uppercase tracking-wider text-slate-500">The last 12 months</h2>
+            <div role="region" aria-labelledby="report-history" tabindex="0" class="overflow-x-auto print:overflow-visible">
+                <table class="w-full min-w-[28rem] border-collapse text-[11px] print:min-w-0">
+                    <thead>
+                        <tr class="border-b border-slate-200 text-left text-slate-500">
+                            <th class="py-1.5 font-semibold">Month</th>
+                            <th class="py-1.5 text-right font-semibold">New</th>
+                            <th class="py-1.5 text-right font-semibold">Lost</th>
+                            <th class="py-1.5 text-right font-semibold">Subscribers</th>
+                            <th class="py-1.5 text-right font-semibold">Churn</th>
+                            <th class="py-1.5 text-right font-semibold">NRR</th>
+                            <th class="py-1.5 text-right font-semibold">MRR</th>
                         </tr>
-                    @endforeach
-                </tbody>
-            </table>
+                    </thead>
+                    <tbody>
+                        @foreach ($historyRows as $row)
+                            <tr class="border-b border-slate-100">
+                                <td class="py-1.5 font-medium text-slate-700">
+                                    {{ \Carbon\CarbonImmutable::parse($row['month'].'-01')->format('M Y') }}
+                                </td>
+                                <td class="py-1.5 text-right tabular-nums text-slate-600">{{ number_format($row['new']) }}</td>
+                                <td class="py-1.5 text-right tabular-nums text-slate-600">{{ number_format($row['churned']) }}</td>
+                                <td class="py-1.5 text-right font-semibold tabular-nums text-slate-900">{{ number_format($row['active_end']) }}</td>
+                                <td class="py-1.5 text-right tabular-nums text-slate-600">{{ $pct($row['churn_net'] ?? null) }}</td>
+                                <td class="py-1.5 text-right tabular-nums text-slate-600">{{ $pct($row['nrr'] ?? null) }}</td>
+                                <td class="py-1.5 text-right tabular-nums text-slate-600">
+                                    {{ $row['mrr'] === null ? '—' : $gbp($row['mrr']) }}
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
             <p class="mt-2 text-[11px] text-slate-400">
                 Churn excludes sign-ups that never completed an order. NRR is what the opening book was still billing at
                 the month's end, so above 100% the existing subscribers grew without any new ones. The month in progress
@@ -229,8 +232,8 @@
             </p>
         @endif
 
-        <p class="mt-8 text-center text-[11px] text-slate-400">Hurayra Analytics · {{ $period->label }} · generated {{ \App\Support\Clock::now()->format('j M Y, H:i') }} UK time</p>
-    </div>
+        <p class="mt-8 text-center text-[11px] text-slate-400">Hurayra Pet Foods Analytics · {{ $period->label }} · generated {{ \App\Support\Clock::now()->format('j M Y, H:i') }} UK time</p>
+    </main>
 
 </body>
 </html>
