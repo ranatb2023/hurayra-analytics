@@ -14,6 +14,7 @@ class GoogleMarketingSync
     public function __construct(
         private readonly GoogleSearchConsoleService $gsc,
         private readonly GoogleAdsReportingService $ads,
+        private readonly GoogleAdsBigQueryService $adsBigQuery,
     ) {}
 
     public static function account(string $source): ?string
@@ -23,9 +24,10 @@ class GoogleMarketingSync
 
     /**
      * How a source authenticates. An account connected in Settings wins; the
-     * .env settings are the fallback.
+     * .env settings are the fallback. For Google Ads, BigQuery (via) comes
+     * before the .env Google Ads API settings.
      *
-     * @return array{account: string, refresh_token: ?string, login_customer_id?: ?string, client?: ?array, connection: ?GoogleConnection}|null
+     * @return array{account: string, refresh_token: ?string, login_customer_id?: ?string, client?: ?array, via?: string, connection: ?GoogleConnection}|null
      */
     public static function credentials(string $source): ?array
     {
@@ -50,6 +52,9 @@ class GoogleMarketingSync
 
         $ads = config('google-marketing.ads');
         $customer = (string) $ads['customer_id'];
+        if (preg_match('/^\d{10}$/D', $customer) && GoogleAdsBigQueryService::configured()) {
+            return ['account' => $customer, 'refresh_token' => null, 'via' => 'bigquery', 'connection' => null];
+        }
         if (! preg_match('/^\d{10}$/D', $customer)
             || (filled($ads['login_customer_id']) && ! preg_match('/^\d{10}$/D', (string) $ads['login_customer_id']))
             || blank($ads['client_id']) || blank($ads['client_secret']) || blank($ads['refresh_token'])) {
@@ -80,9 +85,11 @@ class GoogleMarketingSync
         }
 
         try {
-            $snapshot = $source === 'gsc'
-                ? $this->gsc->snapshot($account, $auth['refresh_token'])
-                : $this->ads->snapshot($account, $auth);
+            $snapshot = match (true) {
+                $source === 'gsc' => $this->gsc->snapshot($account, $auth['refresh_token']),
+                ($auth['via'] ?? null) === 'bigquery' => $this->adsBigQuery->snapshot($account),
+                default => $this->ads->snapshot($account, $auth),
+            };
             $table = $source === 'gsc' ? 'gsc_daily_metrics' : 'google_ads_daily_campaigns';
             DB::transaction(function () use ($source, $key, $table, $snapshot) {
                 DB::table($table)->where('account_key', $key)->delete();
@@ -101,7 +108,8 @@ class GoogleMarketingSync
 
             return ['status' => 'ok'];
         } catch (Throwable $error) {
-            GoogleMarketingSnapshot::updateOrCreate(['source' => $source, 'account_key' => $key], ['failed' => true]);
+            $failed = GoogleMarketingSnapshot::firstOrNew(['source' => $source, 'account_key' => $key]);
+            $failed->failed = true;
             // OAuth, filesystem and provider exceptions can carry credentials or account data.
             Log::warning('Google marketing sync failed.', [
                 'provider' => $source,
@@ -110,9 +118,15 @@ class GoogleMarketingSync
                 'reason' => $error instanceof SearchConsoleAccessDenied ? $error->reason : null,
             ]);
             // Only messages this app wrote are safe to show.
-            $message = $error instanceof SearchConsoleAccessDenied || $error instanceof GoogleReauthRequired
+            $message = $error instanceof SearchConsoleAccessDenied || $error instanceof GoogleReauthRequired || $error instanceof BigQueryAdsError
                 ? $error->getMessage()
                 : null;
+            // With no connected account there is nowhere else to keep the reason;
+            // a later successful sync replaces the details and so clears it.
+            if ($auth['connection'] === null) {
+                $failed->details = array_merge($failed->details ?? [], ['error' => $message]);
+            }
+            $failed->save();
             $auth['connection']?->update([
                 'reauth_required' => $error instanceof GoogleReauthRequired,
                 'last_error' => $message ?? 'The last sync failed. Try again, or reconnect the account if it keeps failing.',

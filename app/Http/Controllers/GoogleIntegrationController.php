@@ -48,6 +48,7 @@ class GoogleIntegrationController extends Controller
                 'label' => $label,
                 'connection' => $connection,
                 'fallback' => $credentials && ! $credentials['connection'] ? $credentials['account'] : null,
+                'fallback_via' => $credentials['via'] ?? 'env',
                 'choosing' => $choosing,
                 'choices' => $choosing ? $request->session()->get("google.choices.{$source}", []) : [],
                 'choice_error' => $choiceError,
