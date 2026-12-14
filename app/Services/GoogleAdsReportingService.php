@@ -47,6 +47,7 @@ class GoogleAdsReportingService
         }
 
         $accounts = [];
+        $refusals = [];
         $roots = array_slice((array) $response->json('resourceNames', []), 0, self::MAX_ROOT_ACCOUNTS);
         foreach ($roots as $resource) {
             $root = (string) preg_replace('~^customers/~', '', (string) $resource);
@@ -54,8 +55,12 @@ class GoogleAdsReportingService
                 $chunks = $this->chunks($this->http($accessToken, $root)->post(self::API."/customers/{$root}/googleAds:searchStream", [
                     'query' => 'SELECT customer_client.id, customer_client.descriptive_name, customer_client.manager, customer_client.status FROM customer_client WHERE customer_client.level <= 1',
                 ]));
-            } catch (RuntimeException) {
-                continue; // A cancelled or suspended account cannot be queried.
+            } catch (RuntimeException $error) {
+                // A cancelled or suspended account cannot be queried; keep the
+                // reason in case no account can be, so the page can say why.
+                $refusals[] = str_replace('Google Ads SearchStream failed. ', '', $error->getMessage());
+
+                continue;
             }
             foreach ($chunks as $chunk) {
                 foreach ($chunk['results'] ?? [] as $row) {
@@ -75,7 +80,35 @@ class GoogleAdsReportingService
             }
         }
 
+        if ($accounts === [] && $refusals !== []) {
+            throw new RuntimeException('Google Ads found '.count($roots).' account'.(count($roots) === 1 ? '' : 's')
+                .' for this Google user but would not read '.(count($roots) === 1 ? 'it' : 'any of them').'. '.$refusals[0]);
+        }
+
         return collect($accounts)->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)->values()->all();
+    }
+
+    /**
+     * Google's reason for a refused request, with a plain next step for the
+     * refusals a first connection usually meets.
+     */
+    private function refusal(Response $response): string
+    {
+        $body = $response->json();
+        $error = is_array($body) ? ($body['error'] ?? ($body[0]['error'] ?? [])) : [];
+        $detail = (array) ($error['details'][0]['errors'][0] ?? []);
+        $code = (string) collect((array) ($detail['errorCode'] ?? []))->first();
+        $message = trim(mb_substr((string) ($detail['message'] ?? $error['message'] ?? ''), 0, 200));
+
+        $hint = match ($code) {
+            'DEVELOPER_TOKEN_NOT_APPROVED' => 'The developer token (GOOGLE_ADS_DEVELOPER_TOKEN) only has test access, which cannot read live accounts. Apply for Basic access in Google Ads > Tools > API Center.',
+            'DEVELOPER_TOKEN_PROHIBITED', 'DEVELOPER_TOKEN_INVALID' => 'Google rejected the developer token (GOOGLE_ADS_DEVELOPER_TOKEN). Copy it again from Google Ads > Tools > API Center.',
+            'CUSTOMER_NOT_ENABLED' => 'The Ads account is not active yet. Finish its setup and billing in Google Ads, then try again.',
+            'USER_PERMISSION_DENIED' => 'This Google user has no access to the account. Add it in Google Ads > Admin > Access and security.',
+            default => null,
+        };
+
+        return trim(($hint ?? '').' (Google: '.($message !== '' ? $message : 'HTTP '.$response->status()).($code !== '' ? ', '.$code : '').')');
     }
 
     /**
@@ -137,7 +170,7 @@ class GoogleAdsReportingService
     {
         $chunks = $response->json();
         if (! $response->successful() || ! is_array($chunks) || ! array_is_list($chunks)) {
-            throw new RuntimeException('Google Ads SearchStream failed.', $response->status());
+            throw new RuntimeException('Google Ads SearchStream failed. '.$this->refusal($response), $response->status());
         }
         foreach ($chunks as $chunk) {
             if (! is_array($chunk) || isset($chunk['error'])) {
