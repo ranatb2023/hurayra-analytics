@@ -4,7 +4,11 @@
  * It owns the filter state, fetches the JSON endpoints on every change, and
  * keeps a Chart.js instance in sync for the trend. No full page reloads.
  */
+import googleMarketingMethods, { googleUiState } from './google-marketing';
+
 export default (config = {}) => ({
+    ...googleMarketingMethods,
+
     // --- filter state ---
     granularity: 'month',
     year: config.defaultYear ?? new Date().getFullYear(),
@@ -29,7 +33,7 @@ export default (config = {}) => ({
     // (?view=acquisition) opens straight on that view.
     view: (() => {
         const wanted = new URLSearchParams(window.location.search).get('view');
-        const known = ['overview', 'subscribers', 'retention', 'acquisition', 'customers', 'cohorts', 'revenue', 'email'];
+        const known = ['overview', 'subscribers', 'retention', 'acquisition', 'customers', 'cohorts', 'revenue', 'email', 'marketing'];
         return known.includes(wanted) ? wanted : 'overview';
     })(),
 
@@ -115,6 +119,11 @@ export default (config = {}) => ({
     klaviyo: { state: 'loading', tiles: {}, syncedAt: null, error: null, revision: '', configured: false },
     klaviyoPolls: 0,
     klaviyoRefreshing: false,
+    googleMarketing: {},
+    googleMarketingLoading: false,
+    googleMarketingError: false,
+    googleMarketingRequest: 0,
+    googleUi: googleUiState(),
 
     // value formatting
     currencyKeys: ['total_revenue', 'average_order_value', 'subscription_revenue', 'one_time_revenue',
@@ -134,6 +143,7 @@ export default (config = {}) => ({
         this.$watch('view', (v) => {
             this.openDropdown = null;
             this.renderChartsFor(v);
+            if (v === 'marketing' && !this.periodProblem()) this.fetchGoogleMarketing();
             // Keep ?view= in the address bar so refresh and shared links land
             // on the same view, and start each view at its top.
             const url = new URL(window.location.href);
@@ -208,7 +218,12 @@ export default (config = {}) => ({
     },
 
     yearOptions() {
-        return [...new Set([...(config.years ?? []), this.year])]
+        const years = [...(config.years ?? []), this.year];
+        if (this.view === 'marketing') {
+            const today = new Date();
+            years.push(today.getFullYear(), new Date(today.getFullYear(), today.getMonth(), today.getDate() - 31).getFullYear());
+        }
+        return [...new Set(years)]
             .sort((a, b) => b - a)
             .map((y) => ({ value: y, label: String(y) }));
     },
@@ -259,6 +274,10 @@ export default (config = {}) => ({
         if (problem) {
             this.error = problem;
             this.clearPeriod();
+            this.googleMarketingRequest++;
+            this.googleMarketing = {};
+            this.googleMarketingLoading = false;
+            this.googleMarketingError = false;
             return;
         }
         this.loading = true;
@@ -275,6 +294,7 @@ export default (config = {}) => ({
         this.fetchTopCustomers();
         this.fetchUpsell();
         this.fetchTrials();
+        if (this.view === 'marketing') this.fetchGoogleMarketing();
 
         try {
             await Promise.all([this.fetchSummary(), this.fetchTrend()]);
@@ -750,6 +770,7 @@ export default (config = {}) => ({
             cohorts: 'Cohort Analysis',
             revenue: 'Revenue & Orders',
             email: 'Email Performance',
+            marketing: 'Search & Ads',
         })[this.view] ?? 'Dashboard';
     },
 
@@ -1370,8 +1391,10 @@ export default (config = {}) => ({
     // --- donut charts ---
     // status key => colour (brand palette; must match the donut dataset order)
     statusColors: {
-        active: '#61bac0', 'on-hold': '#e4b450', cancelled: '#d46681',
-        'pending-cancel': '#a23e58', expired: '#94a3b8', pending: '#4a9aa0',
+        // Standard status colours, each shown with its label and count:
+        // green good, amber warning, orange serious, red ended, grey pending.
+        active: '#16a34a', 'on-hold': '#f59e0b', cancelled: '#dc2626',
+        'pending-cancel': '#ea580c', expired: '#94a3b8', pending: '#64748b',
     },
 
     // Hovered slice per donut, read by the centre label. A doughnut has a hole
@@ -1503,6 +1526,12 @@ export default (config = {}) => ({
 
     /** Bars get the same treatment as the dashed segment: faded, not missing. */
     growthColors(canvas, solid, faded) {
+        const striped = this.stripedFill(canvas, solid, faded);
+        return this.historyRows().map((row) => row.partial ? striped : solid);
+    },
+
+    /** Diagonal stripes for a bar whose period is incomplete. */
+    stripedFill(canvas, solid, faded) {
         const tile = document.createElement('canvas');
         tile.width = tile.height = 8;
         const ink = tile.getContext('2d');
@@ -1519,8 +1548,7 @@ export default (config = {}) => ({
         ink.moveTo(4, 12);
         ink.lineTo(12, 4);
         ink.stroke();
-        const striped = canvas.getContext('2d').createPattern(tile, 'repeat') ?? faded;
-        return this.historyRows().map((row) => row.partial ? striped : solid);
+        return canvas.getContext('2d').createPattern(tile, 'repeat') ?? faded;
     },
 
     /**
@@ -1645,79 +1673,121 @@ export default (config = {}) => ({
     },
 
     /**
-     * Recurring revenue month by month, with what one subscriber pays beside
-     * it. MRR is those two multiplied together, so plotting only the total
-     * leaves "we grew" and "we put prices up" looking identical.
+     * Recurring revenue month by month, with what one subscriber pays in a
+     * second chart below it. MRR is those two multiplied together, so plotting
+     * only the total leaves "we grew" and "we put prices up" looking
+     * identical. They were one chart with a second y-scale; each now has its
+     * own, on the same months.
      */
     renderMrrChart() {
         const ctx = this.$refs.mrrCanvas;
         const rows = this.historyRows();
         if (!ctx?.getClientRects().length || !rows.length) return;
 
-        window.Chart.getChart(ctx)?.destroy();
-        const axis = this.historyAxis();
-        const chart = new window.Chart(ctx, {
-            type: 'line',
-            data: {
-                labels: this.historyLabels(),
-                datasets: [
-                    {
-                        label: 'MRR',
-                        data: rows.map((r) => r.mrr),
-                        borderColor: '#61bac0',
-                        backgroundColor: this.historyGradient('rgba(97, 186, 192, 0.26)', 'rgba(97, 186, 192, 0.02)'),
+        const money = (v) => this.axisLabel(v, 'currency');
+        const line = (canvas, label, data, color, fill, beginAtZero) => {
+            window.Chart.getChart(canvas)?.destroy();
+            const axis = this.historyAxis({ beginAtZero });
+            const chart = new window.Chart(canvas, {
+                type: 'line',
+                plugins: [this.historyGuide],
+                data: {
+                    labels: this.historyLabels(),
+                    datasets: [{
+                        label,
+                        data,
+                        borderColor: color,
+                        backgroundColor: fill ?? color,
                         borderWidth: 2,
-                        fill: true,
+                        fill: Boolean(fill),
                         tension: 0.3,
                         pointRadius: 2,
                         spanGaps: true,
                         segment: this.partialSegment(),
-                    },
-                    {
-                        label: 'Per subscriber',
-                        data: rows.map((r) => r.arpu),
-                        yAxisID: 'per',
-                        borderColor: '#e4b450',
-                        borderWidth: 1.5,
-                        fill: false,
-                        tension: 0.3,
-                        pointRadius: 0,
-                        spanGaps: true,
-                    },
-                ],
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                ...this.historyChartMotion(ctx),
-                interaction: { mode: 'index', intersect: false },
-                plugins: {
-                    legend: this.historyLegend(),
-                    tooltip: this.historyTooltip((value) => this.money(value)),
+                    }],
                 },
-                scales: {
-                    x: axis.x,
-                    y: { ...axis.y, ticks: { ...axis.y.ticks, callback: (v) => this.axisLabel(v, 'currency') } },
-                    per: {
-                        position: 'right',
-                        beginAtZero: true,
-                        grid: { display: false },
-                        ticks: { maxTicksLimit: 6, callback: (v) => this.axisLabel(v, 'currency') },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    ...this.historyChartMotion(canvas),
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        // One series each, named by the label above the chart.
+                        legend: { display: false },
+                        tooltip: this.historyTooltip((value) => this.money(value)),
                     },
+                    scales: { x: axis.x, y: { ...axis.y, ticks: { ...axis.y.ticks, maxTicksLimit: 5, callback: money } } },
                 },
-            },
-        });
-        this.startHistoryChart(chart);
+            });
+            this.startHistoryChart(chart);
+        };
+
+        line(ctx, 'MRR', rows.map((r) => r.mrr), '#61bac0',
+            this.historyGradient('rgba(97, 186, 192, 0.26)', 'rgba(97, 186, 192, 0.02)'), true);
+
+        // Price per subscriber moves in a narrow band: a scale fitted to the
+        // data (no fill, so the band is not exaggerated as an area).
+        const arpu = this.$refs.arpuCanvas;
+        if (arpu?.getClientRects().length) {
+            line(arpu, 'Per subscriber', rows.map((r) => r.arpu), '#24656b', null, false);
+        }
     },
 
     /**
-     * The growth engine in one picture: sign-ups above the axis, losses below,
-     * and the size of the book they add up to as a line on its own scale.
+     * The growth engine as two charts on one month axis: the size of the
+     * book on top, and the sign-ups (above zero) and losses (below) that move
+     * it underneath. They were one chart with a second y-scale, which let the
+     * line's height be read against the bars' axis.
      */
     renderGrowthChart() {
         const ctx = this.$refs.growthCanvas;
+        const levelCtx = this.$refs.growthLevelCanvas;
         const rows = this.historyRows();
         if (!ctx?.getClientRects().length || !rows.length || this.view !== 'subscribers') return;
+
+        if (levelCtx?.getClientRects().length) {
+            window.Chart.getChart(levelCtx)?.destroy();
+            const axis = this.historyAxis();
+            const level = new window.Chart(levelCtx, {
+                type: 'line',
+                plugins: [this.historyGuide],
+                data: {
+                    labels: this.historyLabels(),
+                    datasets: [{
+                        label: 'Active at month end',
+                        data: rows.map((r) => r.active_end),
+                        borderColor: '#334155',
+                        backgroundColor: '#334155',
+                        // The scale is fitted to the data, not zero, so no
+                        // area fill: a fill would exaggerate the change.
+                        fill: false,
+                        borderWidth: 2,
+                        tension: 0.3,
+                        pointRadius: 2.5,
+                        pointHoverRadius: 5,
+                        pointBorderColor: '#fff',
+                        pointBorderWidth: 1.4,
+                        segment: this.partialSegment(),
+                    }],
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    ...this.historyChartMotion(levelCtx),
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        // One series, named by the chart's own label.
+                        legend: { display: false },
+                        tooltip: this.historyTooltip((value) => this.listCount(value)),
+                    },
+                    scales: {
+                        x: axis.x,
+                        y: { ...axis.y, beginAtZero: false, ticks: { ...axis.y.ticks, maxTicksLimit: 4 } },
+                    },
+                },
+            });
+            this.startHistoryChart(level);
+        }
 
         window.Chart.getChart(ctx)?.destroy();
         const chart = new window.Chart(ctx, {
@@ -1726,22 +1796,6 @@ export default (config = {}) => ({
             data: {
                 labels: this.historyLabels(),
                 datasets: [
-                    {
-                        label: 'Active at month end',
-                        type: 'line',
-                        data: rows.map((r) => r.active_end),
-                        yAxisID: 'level',
-                        borderColor: '#334155',
-                        backgroundColor: '#334155',
-                        borderWidth: 2.6,
-                        tension: 0.3,
-                        pointRadius: 2.5,
-                        pointHoverRadius: 5,
-                        pointBorderColor: '#fff',
-                        pointBorderWidth: 1.4,
-                        segment: this.partialSegment(),
-                        order: 0,
-                    },
                     {
                         label: 'New',
                         data: rows.map((r) => r.new),
@@ -1755,7 +1809,7 @@ export default (config = {}) => ({
                         // read as one shape instead of two columns to subtract.
                         label: 'Churned',
                         data: rows.map((r) => -r.churned),
-                        backgroundColor: this.growthColors(ctx, '#d46681', 'rgba(212, 102, 129, 0.20)'),
+                        backgroundColor: this.growthColors(ctx, '#dc2626', 'rgba(220, 38, 38, 0.20)'),
                         maxBarThickness: 29,
                         borderRadius: 6,
                         order: 1,
@@ -1775,13 +1829,11 @@ export default (config = {}) => ({
                 },
                 scales: {
                     x: { ...this.historyAxis().x, stacked: true },
-                    y: { ...this.historyAxis().y, stacked: true },
-                    level: {
-                        position: 'right',
-                        beginAtZero: true,
-                        grid: { display: false },
-                        border: { display: false },
-                        ticks: { maxTicksLimit: 5, padding: 7 },
+                    y: {
+                        ...this.historyAxis().y,
+                        stacked: true,
+                        // Losses sit below zero; label them as counts.
+                        ticks: { ...this.historyAxis().y.ticks, callback: (v) => this.listCount(Math.abs(v)) },
                     },
                 },
             },
@@ -1805,14 +1857,14 @@ export default (config = {}) => ({
                     {
                         label: 'Real churn',
                         data: rows.map((r) => r.churn_net),
-                        borderColor: '#d46681',
-                        backgroundColor: this.historyGradient('rgba(212, 102, 129, 0.33)', 'rgba(212, 102, 129, 0.03)'),
+                        borderColor: '#dc2626',
+                        backgroundColor: this.historyGradient('rgba(220, 38, 38, 0.33)', 'rgba(220, 38, 38, 0.03)'),
                         borderWidth: 2.6,
                         fill: true,
                         tension: 0.3,
                         pointRadius: 2.5,
                         pointHoverRadius: 5,
-                        pointBackgroundColor: '#d46681',
+                        pointBackgroundColor: '#dc2626',
                         pointBorderColor: '#fff',
                         pointBorderWidth: 1.4,
                         spanGaps: true,
@@ -1830,7 +1882,7 @@ export default (config = {}) => ({
                         spanGaps: true,
                     },
                 ].concat(this.smoothRates
-                    ? [this.smoothedDataset('Real churn', rows.map((r) => r.churn_net), 'rgba(162, 62, 88, 0.45)')]
+                    ? [this.smoothedDataset('Real churn', rows.map((r) => r.churn_net), 'rgba(185, 28, 28, 0.45)')]
                     : []),
             },
             options: {
@@ -1933,6 +1985,38 @@ export default (config = {}) => ({
         return new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(v || 0);
     },
 
+    async fetchGoogleMarketing() {
+        const request = ++this.googleMarketingRequest;
+        this.googleMarketingLoading = true;
+        this.googleMarketingError = false;
+        try {
+            const response = await fetch('/api/marketing/google?' + this.periodQuery(), {
+                headers: { Accept: 'application/json' },
+            });
+            if (!response.ok) throw new Error('Google marketing report unavailable');
+            const data = await response.json();
+            if (request === this.googleMarketingRequest) this.googleMarketing = data;
+        } catch (_) {
+            if (request === this.googleMarketingRequest) this.googleMarketingError = true;
+        } finally {
+            if (request === this.googleMarketingRequest) this.googleMarketingLoading = false;
+        }
+    },
+
+    googleMetric(value, format = 'number') {
+        if (value == null) return '—';
+        const options = format === 'percent'
+            ? { style: 'percent', maximumFractionDigits: 2 }
+            : { maximumFractionDigits: 2 };
+        return new Intl.NumberFormat('en-GB', options).format(value);
+    },
+
+    adsMoney(value) {
+        const currency = this.googleMarketing.ads?.currency;
+        if (value == null || !currency) return '—';
+        return new Intl.NumberFormat('en-GB', { style: 'currency', currency }).format(value);
+    },
+
     // --- Klaviyo ---
     csrf() {
         return document.querySelector('meta[name=csrf-token]')?.getAttribute('content') ?? '';
@@ -2022,7 +2106,8 @@ export default (config = {}) => ({
 
     // --- cohort heatmap cell styling ---
     cohortStyle(pct) {
-        const tint = this.cohortMode === 'activity' ? 'var(--color-teal-500)' : 'var(--color-indigo-500)';
+        // One sequential hue for both modes; pink is the action colour.
+        const tint = 'var(--color-teal-500)';
         const strength = pct > 0 ? 14 + pct * .78 : 0;
         return {
             backgroundColor: `color-mix(in srgb, ${tint} ${strength}%, var(--color-slate-50))`,

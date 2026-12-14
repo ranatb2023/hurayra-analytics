@@ -1,8 +1,8 @@
 {{--
     The sidebar navigation, rendered by the layout on every page.
 
-    On the dashboard these are buttons that flip Alpine's `view` — switching is
-    a state change, so nothing refetches. Anywhere else (the upload page) the
+    On the dashboard these are buttons that flip Alpine's active view. On pages
+    outside the dashboard, the
     same entries render as links back to the dashboard carrying `?view=`, so the
     rail never sits empty and the destination opens on the view you clicked.
 --}}
@@ -19,6 +19,7 @@
         'email' => ['label' => 'Email', 'icon' => 'M21.75 6.75v10.5a2.25 2.25 0 0 1-2.25 2.25h-15a2.25 2.25 0 0 1-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0 0 19.5 4.5h-15a2.25 2.25 0 0 0-2.25 2.25m19.5 0v.243a2.25 2.25 0 0 1-1.07 1.916l-7.5 4.615a2.25 2.25 0 0 1-2.36 0L3.32 8.91a2.25 2.25 0 0 1-1.07-1.916V6.75'],
     ];
 
+    $railViews['marketing'] = ['label' => 'Search & Ads', 'icon' => 'M3 3v16.5A1.5 1.5 0 0 0 4.5 21H21M7.5 15l4.5-4.5 3 3L20.25 8.25m0 0H16.5m3.75 0V12'];
     $onDashboard = request()->routeIs('dashboard');
     $itemClass = 'workspace-nav-item flex min-h-10 w-full items-center gap-2.5 rounded-ui-row px-3 py-2 text-sm font-semibold whitespace-nowrap';
 @endphp

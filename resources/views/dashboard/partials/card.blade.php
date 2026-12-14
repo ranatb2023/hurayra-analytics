@@ -50,7 +50,7 @@
     </div>
 
     <div class="metric-copy mt-2.5 min-w-0">
-        <p class="metric-label flex items-center gap-1 text-ui-secondary">
+        <p class="metric-label flex items-center gap-1 text-ui-body">
             <span class="leading-snug">{{ $label }}</span>
             @if ($action)
                 <button type="button" @click="{{ $action }}" aria-label="Show details for {{ $label }}"
@@ -62,22 +62,7 @@
             @endif
             @if ($help)
                 {{-- The explanation lives on the number it explains. --}}
-                <span class="shrink-0" x-data="{ tip: false }"
-                      role="button" tabindex="0" aria-label="How {{ $label }} is calculated"
-                      :aria-expanded="tip.toString()"
-                      @mouseenter="tip = true" @mouseleave="tip = false"
-                      @focus="tip = true" @blur="tip = false"
-                      @click.stop.prevent="tip = !tip" @keydown.escape="tip = false">
-                    <svg class="relative h-3.5 w-3.5 text-slate-300 transition hover:text-ui-muted" fill="none"
-                         viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round"
-                              d="M9.879 7.519c1.171-1.025 3.071-1.025 4.242 0 1.172 1.025 1.172 2.687 0 3.712-.203.179-.43.326-.67.442-.745.361-1.45.999-1.45 1.827v.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 5.25h.008v.008H12v-.008Z" />
-                    </svg>
-                    <span x-show="tip" x-cloak role="tooltip"
-                          class="absolute inset-x-3 top-full z-30 mt-1 max-w-64 rounded-ui-control bg-slate-800 px-3 py-2 text-[11px] font-normal leading-relaxed text-white shadow-xl">
-                        {{ $help }}
-                    </span>
-                </span>
+                @include('dashboard.partials.help-tip', ['label' => $label, 'help' => $help])
             @endif
         </p>
         <p class="metric-value mt-1 wrap-break-word text-ui-heading"

@@ -24,8 +24,17 @@
     --ui-teal-tint: #eef8f9;
     --ui-teal-tint-hover: #dceff1;
     --ui-teal-tint-pressed: #cce7ea;
-    --ui-warning: #80591c;
-    --ui-warning-tint: #fdf8ec;
+    /* Status: the standard web colours (Tailwind green / amber / red).
+       The ink steps meet 4.5:1 on white; the fills are for marks and dots. */
+    --ui-success: #15803d;
+    --ui-success-fill: #16a34a;
+    --ui-success-tint: #f0fdf4;
+    --ui-warning: #b45309;
+    --ui-warning-fill: #f59e0b;
+    --ui-warning-tint: #fffbeb;
+    --ui-danger: #b91c1c;
+    --ui-danger-fill: #dc2626;
+    --ui-danger-tint: #fef2f2;
     --ui-focus: var(--ui-primary);
 
     --ui-size-page: clamp(1.625rem, 2.2vw, 2rem);
@@ -48,6 +57,10 @@
 
     --ui-motion-control: 180ms;
     --ui-motion-panel: 240ms;
+    /* One gap between page-level cards and panels, the same across rows and
+       columns: 16px on phones and tablets, 20px from laptop width. Tiles
+       inside a panel use their own tighter .75rem. */
+    --ui-gap-layout: 1rem;
     --ui-motion-view: 320ms;
 }
 
@@ -56,6 +69,13 @@
     --color-ui-body: var(--ui-body);
     --color-ui-secondary: var(--ui-secondary);
     --color-ui-muted: var(--ui-muted);
+    --color-ui-primary: var(--ui-primary);
+    --color-ui-teal: var(--ui-teal);
+    --color-ui-warning: var(--ui-warning);
+    --color-ui-success: var(--ui-success);
+    --color-ui-danger: var(--ui-danger);
+    --font-display: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', 'Inter Variable', 'Inter', ui-sans-serif, system-ui, sans-serif;
+    --color-ui-line: var(--ui-line);
     --radius-ui-detail: var(--ui-radius-detail);
     --radius-ui-control: var(--ui-radius-control);
     --radius-ui-row: var(--ui-radius-row);
@@ -69,10 +89,28 @@
     font-size: var(--ui-size-page);
     font-weight: var(--ui-weight-emphasis);
     line-height: 1.18;
-    letter-spacing: -.025em;
+    letter-spacing: -.015em;
 }
 
-:where([data-workspace-view]) :is(h2, h3, h4) {
+/* Titles and headings in Plus Jakarta Sans. Figures stay in Inter, whose
+   tabular numerals keep columns of numbers aligned. */
+.ui-page-title,
+:where([data-workspace-view], [data-workspace-page]) :is(h2, h3, h4),
+.premium-heading h3 {
+    font-family: var(--font-display);
+    /* Jakarta's word space is narrow; the negative tracking tuned for the
+       old face ran words together ("Subscriptionmix"). */
+    word-spacing: .06em;
+}
+
+:where([data-workspace-view], [data-workspace-page]) :is(h2, h3, h4),
+.premium-heading h3 {
+    letter-spacing: 0 !important;
+}
+
+/* Dashboard views and the data-management pages share one heading scale:
+   section 18px, panel 16px, both semibold in the heading ink. */
+:where([data-workspace-view], [data-workspace-page]) :is(h2, h3, h4) {
     color: var(--ui-heading);
     font-size: var(--ui-size-panel);
     font-weight: var(--ui-weight-emphasis);
@@ -80,9 +118,113 @@
     letter-spacing: -.012em;
 }
 
-:where([data-workspace-view]) h2 {
+:where([data-workspace-view], [data-workspace-page]) h2 {
     font-size: var(--ui-size-section);
 }
+
+/* A small label above a figure or group: 12px medium, sentence case.
+   Replaces the 10–11px uppercase eyebrows, which fell below the type
+   scale and read as shouting next to sentence-case card labels. */
+.ui-eyebrow {
+    color: var(--ui-muted);
+    font-size: var(--ui-size-small);
+    font-weight: var(--ui-weight-label);
+    line-height: 1.35;
+}
+
+/* Table header row: same 12px label, on the subtle surface. */
+.ui-table-head {
+    background: var(--ui-surface-subtle);
+    color: var(--ui-muted);
+    font-size: var(--ui-size-small);
+    font-weight: var(--ui-weight-label);
+    text-align: left;
+}
+
+/* Text input on the data-management forms. */
+.ui-field {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 2.5rem;
+    margin-top: .25rem;
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius-control);
+    background: var(--ui-surface);
+    padding-inline: .625rem;
+    color: var(--ui-body);
+    font-size: var(--ui-size-body);
+    transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.ui-field:hover { border-color: var(--ui-line-hover); }
+
+.ui-field:focus {
+    border-color: var(--ui-primary-accent);
+    outline: none;
+    box-shadow: 0 0 0 3px var(--ui-primary-tint-hover);
+}
+
+.ui-field-label {
+    display: block;
+    min-width: 0;
+    color: var(--ui-secondary);
+    font-size: var(--ui-size-small);
+    font-weight: var(--ui-weight-label);
+}
+
+/* Destructive secondary action: neutral outline, error ink. Use it in lists
+   with many rows (such as import history); a single destructive action on a
+   card uses the solid .ui-button-tone[data-tone="danger"] below. */
+.ui-button-danger {
+    display: inline-flex;
+    min-height: 2.25rem;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius-control);
+    background: var(--ui-surface);
+    padding: .375rem .7rem;
+    color: var(--color-rose-700);
+    font-size: var(--ui-size-control);
+    font-weight: var(--ui-weight-label);
+    line-height: 1.25;
+    transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.ui-button-danger:hover { border-color: var(--color-rose-200); background: var(--color-rose-50); }
+.ui-button-danger:active { background: var(--color-rose-100); }
+
+/* Solid status-coloured actions: data-tone="success" (green, e.g. sync),
+   "caution" (orange, e.g. change a setting) or "danger" (red, e.g.
+   disconnect). Orange carries dark ink so it reads as orange, not a second
+   red; every pairing keeps text at 4.5:1 contrast or better. */
+.ui-button-tone {
+    --tone: var(--ui-secondary);
+    --tone-hover: var(--ui-heading);
+    --tone-pressed: var(--ui-heading);
+    display: inline-flex;
+    min-height: 2.25rem;
+    align-items: center;
+    justify-content: center;
+    gap: .375rem;
+    border: 1px solid transparent;
+    border-radius: var(--ui-radius-control);
+    background: var(--tone);
+    padding: .375rem .8rem;
+    color: var(--color-white);
+    font-size: var(--ui-size-control);
+    font-weight: var(--ui-weight-label);
+    line-height: 1.25;
+    box-shadow: 0 1px 2px rgb(15 23 42 / .12);
+    transition: background-color 160ms ease, box-shadow 160ms ease;
+}
+
+.ui-button-tone[data-tone="success"] { --tone: #15803d; --tone-hover: #166534; --tone-pressed: #14532d; }
+.ui-button-tone[data-tone="caution"] { --tone: #fb923c; --tone-hover: #f97316; --tone-pressed: #f06c14; color: #431407; }
+.ui-button-tone[data-tone="danger"] { --tone: #b91c1c; --tone-hover: #991b1b; --tone-pressed: #7f1d1d; }
+.ui-button-tone:hover { background: var(--tone-hover); }
+.ui-button-tone:active { background: var(--tone-pressed); box-shadow: none; }
 
 .ui-button-primary,
 .ui-button-secondary {
@@ -153,5 +295,8 @@
 
 @media (prefers-reduced-motion: reduce) {
     .ui-button-primary,
-    .ui-button-secondary { transition: none; }
+    .ui-button-secondary,
+    .ui-button-danger,
+    .ui-button-tone,
+    .ui-field { transition: none; }
 }

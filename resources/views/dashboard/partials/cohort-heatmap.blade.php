@@ -12,7 +12,7 @@
         </div>
     </div>
 
-    <div class="cohort-inspector" aria-live="polite" :class="{ 'premium-tone-teal': cohortMode === 'activity' }">
+    <div class="cohort-inspector premium-tone-teal" aria-live="polite">
         <template x-if="selectedCohortDetail">
             <div class="cohort-detail">
                 <div>
@@ -64,7 +64,7 @@
             </tbody>
         </table>
     </div>
-    <div class="cohort-legend" :class="{ 'premium-tone-teal': cohortMode === 'activity' }">
+    <div class="cohort-legend premium-tone-teal">
         <span>M0 is the sign-up month</span>
         <span class="cohort-legend-range"><span>0%</span><span aria-hidden="true"></span><span>100%</span></span>
         <span class="cohort-legend-partial"><span aria-hidden="true"></span> Month in progress</span>

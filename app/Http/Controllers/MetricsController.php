@@ -5,11 +5,15 @@ namespace App\Http\Controllers;
 use App\Services\MetricsService;
 use App\Services\TrialPackService;
 use App\Support\Clock;
+use App\Support\Csv;
+use App\Support\DataVersion;
 use App\Support\Period;
 use App\Support\PeriodResolver;
 use Carbon\CarbonImmutable;
+use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -39,6 +43,20 @@ class MetricsController extends Controller
         return $this->scoped[$type] ??= $this->allOrders->forOrderType($type === '' ? null : $type);
     }
 
+    /**
+     * The heaviest endpoints run about 70 queries each. Their answer only
+     * changes when the data does, so it is cached against DataVersion, with
+     * the full query string in the key (period, compare, strict, order type).
+     */
+    private function cached(string $name, Request $request, Closure $compute): JsonResponse
+    {
+        $query = $request->query();
+        ksort($query);
+        $key = 'metrics:'.$name.':'.sha1(json_encode([$query, DataVersion::current()]));
+
+        return response()->json(Cache::remember($key, DataVersion::BUCKET_SECONDS * 2, $compute));
+    }
+
     /** AJAX endpoint: all metric cards + comparison for the active filter. */
     public function summary(Request $request): JsonResponse
     {
@@ -46,7 +64,7 @@ class MetricsController extends Controller
 
         $period = $this->resolver->resolve($validated);
 
-        return response()->json($this->metrics()->summary(
+        return $this->cached('summary', $request, fn () => $this->metrics()->summary(
             $period,
             strictNotCompleted: $request->boolean('strict'),
             compare: $request->boolean('compare'),
@@ -105,7 +123,7 @@ class MetricsController extends Controller
     {
         $period = $this->resolver->resolve($this->validateFilter($request));
 
-        return response()->json($trials->forPeriod($period->start, $period->end) + ['period' => $period->toArray()]);
+        return $this->cached('trial-packs', $request, fn () => $trials->forPeriod($period->start, $period->end) + ['period' => $period->toArray()]);
     }
 
     /** AJAX endpoint: lifetime top customers by completed spend. */
@@ -151,7 +169,7 @@ class MetricsController extends Controller
 
         return response()->streamDownload(function () use ($data) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, [
+            Csv::put($out, [
                 'Customer', 'Customer ID', 'First one-time order', 'Source', 'Medium', 'Campaign',
                 'Attribution type', 'Last one-time order',
                 'One-time orders', 'One-time spend (completed)', 'Subscribed on', 'Days to convert',
@@ -160,7 +178,7 @@ class MetricsController extends Controller
             ]);
 
             foreach ($data['customers'] as $c) {
-                fputcsv($out, [
+                Csv::put($out, [
                     $c['email'] ?? ('Customer #'.$c['customer_id']),
                     $c['customer_id'],
                     $c['first_one_time_at'],
@@ -233,10 +251,10 @@ class MetricsController extends Controller
         if ($request->string('list')->toString() === 'failed_first_renewal') {
             return response()->streamDownload(function () use ($data) {
                 $out = fopen('php://output', 'w');
-                fputcsv($out, ['Subscription ID', 'Customer', 'First paid', 'On hold since', 'Was due', 'Amount', 'Source']);
+                Csv::put($out, ['Subscription ID', 'Customer', 'First paid', 'On hold since', 'Was due', 'Amount', 'Source']);
 
                 foreach ($data['failed_first_renewal']['rows'] as $r) {
-                    fputcsv($out, [
+                    Csv::put($out, [
                         $r['id'], $r['customer'] ?? '', $r['first_paid_at'], $r['held_at'] ?? '',
                         $r['was_due_at'] ?? '', $r['amount'], $r['source'] ?? '',
                     ]);
@@ -246,13 +264,13 @@ class MetricsController extends Controller
 
         return response()->streamDownload(function () use ($data) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, [
+            Csv::put($out, [
                 'Subscription ID', 'Customer', 'Status', 'Renews on', 'Days away',
                 'Payments so far', 'Amount', 'Source', 'Cycle (days)', 'At first renewal',
             ]);
 
             foreach ($data['rows'] as $r) {
-                fputcsv($out, [
+                Csv::put($out, [
                     $r['id'], $r['customer'] ?? '', $r['status'], $r['due_at'], $r['days_away'],
                     $r['payments_so_far'], $r['amount'], $r['source'] ?? '', $r['cycle_days'],
                     $r['first_renewal'] ? 'yes' : 'no',
@@ -353,10 +371,10 @@ class MetricsController extends Controller
 
         return response()->streamDownload(function () use ($data) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, ['Customer', 'Subscriptions', 'Subscription IDs', 'Detail', 'Cycle', 'Date', 'Payments', 'Lifetime spend']);
+            Csv::put($out, ['Customer', 'Subscriptions', 'Subscription IDs', 'Detail', 'Cycle', 'Date', 'Payments', 'Lifetime spend']);
 
             foreach ($data['rows'] as $r) {
-                fputcsv($out, [
+                Csv::put($out, [
                     $r['customer'], $r['subscriptions'], implode(' ', $r['subscription_ids']), $r['detail'] ?? '',
                     $r['cycle'] ?? '', $r['next_at'] ?? '', $r['payments'], $r['value'],
                 ]);
@@ -375,7 +393,9 @@ class MetricsController extends Controller
     {
         $months = min(60, max(1, (int) $request->integer('months', 12)));
 
-        return response()->json($this->metrics()->history($months, $this->lastInstant($request)));
+        $last = $this->lastInstant($request);
+
+        return $this->cached('history', $request, fn () => $this->metrics()->history($months, $last));
     }
 
     /** AJAX endpoint: month-by-month subscriber history and churn rate. */
@@ -383,7 +403,9 @@ class MetricsController extends Controller
     {
         $months = min(60, max(1, (int) $request->integer('months', 12)));
 
-        return response()->json($this->metrics()->churnSeries($months, $this->lastInstant($request)));
+        $last = $this->lastInstant($request);
+
+        return $this->cached('churn', $request, fn () => $this->metrics()->churnSeries($months, $last));
     }
 
     /** AJAX endpoint: the cancellation form for the period (reasons, retention offer, rows). */
@@ -404,12 +426,12 @@ class MetricsController extends Controller
 
         return response()->streamDownload(function () use ($data) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, ['Submitted (UK)', 'Subscription ID', 'Survey ID', 'Customer', 'Name', 'Reason', 'Satisfaction',
+            Csv::put($out, ['Submitted (UK)', 'Subscription ID', 'Survey ID', 'Customer', 'Name', 'Reason', 'Satisfaction',
                 'Would return', 'Feedback', 'Subscription total', 'Retention offer accepted', 'Retention %',
                 'Discount spent on a renewal', 'Subscription status now']);
 
             foreach ($data['rows'] as $r) {
-                fputcsv($out, [
+                Csv::put($out, [
                     $r['submitted_at'] ?? '', $r['subscription_id'] ?? '', $r['survey_id'] ?? '', $r['customer'] ?? '',
                     $r['name'] ?? '', $r['reason_label'], $r['satisfaction'] ?? '', $r['would_return'] ?? '',
                     $r['feedback'] ?? '', $r['subscription_total'] ?? '', $r['retention_accepted'] ? 'yes' : 'no',
@@ -440,10 +462,10 @@ class MetricsController extends Controller
 
         return response()->streamDownload(function () use ($data, $labels) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, ['Subscription ID', 'Customer', 'Reason', 'Reason from', 'On hold since (UK)', 'Days on hold', 'Last payment', 'Amount', 'Plan']);
+            Csv::put($out, ['Subscription ID', 'Customer', 'Reason', 'Reason from', 'On hold since (UK)', 'Days on hold', 'Last payment', 'Amount', 'Plan']);
 
             foreach ($data['rows'] as $r) {
-                fputcsv($out, [
+                Csv::put($out, [
                     $r['id'], $r['customer'] ?? '', $labels[$r['reason']] ?? $r['reason'], $r['reason_from'],
                     $r['on_hold_since'] ?? '', $r['days_on_hold'] ?? '', $r['last_payment'] ?? '', $r['amount'] ?? '', $r['plan'] ?? '',
                 ]);
@@ -481,7 +503,7 @@ class MetricsController extends Controller
 
         return response()->streamDownload(function () use ($data) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, [
+            Csv::put($out, [
                 'Subscription ID', 'Customer', 'Status', 'Signed up', 'Ended',
                 'Tenure (days)', 'Orders', 'Completed orders', 'Completed spend', 'Last payment',
                 'Joined in this period', 'Ever purchased',
@@ -490,7 +512,7 @@ class MetricsController extends Controller
             ]);
 
             foreach ($data['rows'] as $r) {
-                fputcsv($out, [
+                Csv::put($out, [
                     $r['id'],
                     $r['customer'] ?? '',
                     $r['status'],
@@ -559,14 +581,14 @@ class MetricsController extends Controller
 
         return response()->streamDownload(function () use ($data, $history) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, ['Metric', 'Value', 'Previous', 'Change %']);
+            Csv::put($out, ['Metric', 'Value', 'Previous', 'Change %']);
 
             foreach ($data['metrics'] as $key => $value) {
                 if (is_array($value) || in_array($key, self::EXPORT_SKIP, true)) {
                     continue; // breakdowns exported separately below; bookkeeping not at all
                 }
                 $cmp = $data['comparison'][$key] ?? null;
-                fputcsv($out, [
+                Csv::put($out, [
                     self::EXPORT_LABELS[$key] ?? ucfirst(str_replace('_', ' ', $key)),
                     $value,
                     $cmp['previous'] ?? '',
@@ -575,32 +597,32 @@ class MetricsController extends Controller
             }
 
             // Not-completed status breakdown.
-            fputcsv($out, []);
-            fputcsv($out, ['Not paid · status', 'Count']);
+            Csv::put($out, []);
+            Csv::put($out, ['Not paid · status', 'Count']);
             foreach (($data['metrics']['not_completed_breakdown'] ?? []) as $status => $count) {
-                fputcsv($out, [$status, $count]);
+                Csv::put($out, [$status, $count]);
             }
 
             // Tenure of the period's leavers — the churn number, split by how
             // long each subscriber had lasted.
             $tenure = $data['metrics']['tenure_at_churn'] ?? null;
             if ($tenure !== null && $tenure['total'] > 0) {
-                fputcsv($out, []);
-                fputcsv($out, ['Tenure at churn', 'Subscribers', 'Share %']);
+                Csv::put($out, []);
+                Csv::put($out, ['Tenure at churn', 'Subscribers', 'Share %']);
                 foreach ($tenure['buckets'] as $bucket) {
-                    fputcsv($out, [$bucket['label'], $bucket['count'], $bucket['pct']]);
+                    Csv::put($out, [$bucket['label'], $bucket['count'], $bucket['pct']]);
                 }
-                fputcsv($out, ['Median tenure (days)', $tenure['median_days'] ?? '', '']);
+                Csv::put($out, ['Median tenure (days)', $tenure['median_days'] ?? '', '']);
             }
 
             // Month-by-month subscriber history — fixed once a month closes.
-            fputcsv($out, []);
-            fputcsv($out, [
+            Csv::put($out, []);
+            Csv::put($out, [
                 'Month', 'Active at start', 'New', 'Churned', 'Active at end', 'Churn · Gross %',
                 'Churn · Real %', 'NRR %', 'MRR', 'Paying subscribers', 'Month complete',
             ]);
             foreach ($history['rows'] as $row) {
-                fputcsv($out, [
+                Csv::put($out, [
                     $row['month'],
                     $row['active_start'],
                     $row['new'],

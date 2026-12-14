@@ -7,8 +7,13 @@
     $help ??= null;
     $tone ??= 'text-ui-heading';
 @endphp
-<div class="rounded-ui-row border border-slate-200/70 bg-white px-4 py-3 shadow-sm" @if ($help) title="{{ $help }}" @endif>
-    <p class="text-[11px] font-semibold uppercase tracking-wider text-ui-muted">{{ $label }}</p>
+<div class="relative rounded-ui-row border border-slate-200/70 bg-white px-4 py-3 shadow-sm">
+    <p class="ui-eyebrow flex items-center gap-1">
+        <span>{{ $label }}</span>
+        @if ($help)
+            @include('dashboard.partials.help-tip', ['label' => $label, 'help' => $help])
+        @endif
+    </p>
     <p class="mt-1 text-2xl font-semibold tracking-tight tabular-nums {{ $tone }}"
        :class="trials.loading ? 'animate-pulse text-slate-300' : ''" x-text="{{ $value }}"></p>
     @if ($sub)

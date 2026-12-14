@@ -24,5 +24,10 @@ Homestead.yaml
 Thumbs.db
 /public/version.txt
 credentials/
+gsc-service-account.json
+google-ads-oauth.json
+client_secret_*.apps.googleusercontent.com.json
 docs/
 AGENTS.md
+GOOGLE-MARKETING.md
+META-INTEGRATION.md
