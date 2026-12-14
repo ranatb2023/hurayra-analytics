@@ -1,4 +1,4 @@
-<section class="insight-panel premium-chart-panel print-block mt-4" :hidden="!churn.rows.length" x-cloak
+<section class="insight-panel premium-chart-panel print-block mt-(--ui-gap-layout)" :hidden="!churn.rows.length" x-cloak
          aria-labelledby="retention-trends-title">
     <div class="premium-heading">
         <div>
@@ -12,7 +12,7 @@
     </div>
 
     <div class="premium-trend-grid">
-        <section class="premium-trend-tile premium-tone-pink" aria-labelledby="churn-trend-title" x-insight-motion>
+        <section class="premium-trend-tile premium-tone-red" aria-labelledby="churn-trend-title" x-insight-motion>
             <h4 id="churn-trend-title">Churn rate</h4>
             <div class="premium-chart-featurebar">
                 <strong class="premium-chart-kpi" x-effect="renderMetric($el, churnRateLabel(latestHistoryRow().churn_net))"></strong>

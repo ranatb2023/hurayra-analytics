@@ -18,16 +18,16 @@
 <div>
     <div class="flex items-baseline justify-between gap-3">
         <div>
-            <p class="text-[10px] font-semibold uppercase tracking-wider text-ui-muted">Live book</p>
+            <p class="ui-eyebrow">Live book</p>
             <p class="text-3xl font-semibold tracking-tight text-ui-heading" x-text="liveBookTotal()"></p>
         </div>
-        <p class="text-right text-[11px] text-ui-muted" x-text="periodEndNote()"></p>
+        <p class="text-right text-xs text-ui-muted" x-text="periodEndNote()"></p>
     </div>
 
     {{-- One bar, proportional. Comparing arcs of a ring is harder than
          comparing lengths on a shared baseline, and this fits in a third of
          the height. --}}
-    <div class="mt-3 flex h-3 w-full overflow-hidden rounded-ui-pill bg-slate-100">
+    <div class="mt-3 flex h-3 w-full gap-0.5 overflow-hidden rounded-ui-pill bg-slate-100">
         <template x-for="row in liveStatusRows()" :key="row.status">
             <div class="status-meter h-full rounded-ui-pill transition-[width] duration-500"
                  :style="`width: ${row.pct}%; background: ${row.color}`"

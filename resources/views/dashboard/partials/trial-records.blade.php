@@ -5,7 +5,7 @@
                                 heading="r.customer || 'Subscription #' + r.id"
                                 caption="'#' + r.id + ' · Started ' + shortDate(r.started_at)">
                 <x-slot:highlight>
-                    <span class="rounded-ui-pill px-2 py-0.5 text-center text-[11px] font-semibold"
+                    <span class="rounded-ui-pill px-2 py-0.5 text-center text-xs font-semibold"
                           :class="trialOutcomeClass(r.outcome)" x-text="trialOutcomeLabel(r.outcome)"></span>
                 </x-slot:highlight>
                 <dl class="insight-detail-grid">

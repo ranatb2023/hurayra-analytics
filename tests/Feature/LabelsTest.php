@@ -115,8 +115,11 @@ class LabelsTest extends TestCase
         $html = $this->get('/')->assertOk()->getContent();
         $card = substr($html, strpos($html, 'data-segment-row'), 900);
 
-        $this->assertStringContainsString("r.reliable ? '' : 'opacity-50'", $card);
-        $this->assertStringContainsString('n too small', $card);
+        // The row stays legible (no opacity fade, which took the label under
+        // contrast); the grey bar, muted rate and a worded flag carry it.
+        $this->assertStringContainsString("r.reliable ? 'bg-(--ui-secondary-accent)' : 'bg-slate-300'", $card);
+        $this->assertStringContainsString('x-show="! r.reliable"', $card);
+        $this->assertStringContainsString('Too few to judge', $card);
     }
 
     // ---- P2-5 ---------------------------------------------------------------

@@ -14,7 +14,9 @@
 
     <aside class="workspace-sidebar no-print fixed inset-y-0 left-0 z-40 hidden w-56 flex-col lg:flex">
         @include('partials.workspace-brand', ['brandClass' => 'workspace-brand-sidebar'])
-        <div class="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pt-4 pb-4">
+        {{-- The links scroll (scrollbar hidden) when the window is short; the
+             account row stays pinned to the foot of the sidebar. --}}
+        <div class="workspace-sidebar-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pt-4 pb-4">
             <nav aria-label="Analytics" class="space-y-1">
                 <p class="mb-2 px-3 text-xs font-medium text-ui-muted">Analytics</p>
                 @include('dashboard.partials.rail')
@@ -26,6 +28,11 @@
                 </nav>
             </div>
         </div>
+        @auth
+            <div class="shrink-0 border-t border-slate-200 px-3 py-3">
+                @include('partials.account')
+            </div>
+        @endauth
     </aside>
 
     <div class="workspace-mobile no-print sticky top-0 z-40 flex h-14 items-center justify-between gap-4 px-4 sm:px-6 lg:hidden">
@@ -45,6 +52,9 @@
                 <nav aria-label="Data management" class="mt-3 grid grid-cols-2 gap-1 border-t border-slate-200 pt-3 sm:grid-cols-4">
                     @include('partials.data-nav')
                 </nav>
+                <div class="mt-3 border-t border-slate-200 pt-3">
+                    @include('partials.account')
+                </div>
             </div>
         </details>
     </div>

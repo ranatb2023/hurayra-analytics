@@ -1,4 +1,7 @@
 @import 'tailwindcss';
+/* Self-hosted variable fonts (bundled by Vite, no third-party requests). */
+@import '@fontsource-variable/inter/wght.css';
+@import '@fontsource-variable/plus-jakarta-sans/wght.css';
 @import './dashboard-theme.css';
 
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
@@ -7,7 +10,10 @@
 @source '../**/*.js';
 
 @theme {
-    --font-sans: 'Causten Round', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
+    /* Self-hosted via @fontsource-variable (imported above): Inter for text,
+       controls and figures (tabular numerals); Plus Jakarta Sans
+       (--font-display) for page titles and headings. */
+    --font-sans: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
         'Segoe UI Symbol', 'Noto Color Emoji';
 
     /* --- Brand palette ---------------------------------------------------
@@ -15,7 +21,6 @@
        all existing utility classes re-theme automatically:
          pink #d46681  ← indigo / violet / purple / fuchsia
          teal #61bac0  ← blue / sky / cyan / teal
-         gold #e4b450  ← amber / orange
        Greens (emerald) and reds (rose) are kept for +/- comparison badges. */
 
     /* Pink ramp */
@@ -53,53 +58,20 @@
     --color-blue-500: #61bac0;
     --color-cyan-500: #61bac0;
 
-    /* Gold ramp */
-    --color-amber-50: #fdf8ec;
-    --color-amber-100: #faefd0;
-    --color-amber-400: #e9c05f;
-    --color-amber-500: #e4b450;
-    --color-amber-600: #c9962f;
-    --color-amber-700: #a5762a;
-    --color-orange-500: #e4b450;
-}
-
-/* Causten Round (self-hosted). Drop the .woff2 files into
-   public/assets/fonts/ with these exact names. Until then the stack falls
-   back to the system sans-serif. */
-@font-face {
-    font-family: 'Causten Round';
-    font-style: normal;
-    font-weight: 400;
-    font-display: swap;
-    src: url('/assets/fonts/CaustenRound-Regular.woff2') format('woff2');
-}
-@font-face {
-    font-family: 'Causten Round';
-    font-style: normal;
-    font-weight: 500;
-    font-display: swap;
-    src: url('/assets/fonts/CaustenRound-Medium.woff2') format('woff2');
-}
-@font-face {
-    font-family: 'Causten Round';
-    font-style: normal;
-    font-weight: 600;
-    font-display: swap;
-    src: url('/assets/fonts/CaustenRound-SemiBold.woff2') format('woff2');
-}
-@font-face {
-    font-family: 'Causten Round';
-    font-style: normal;
-    font-weight: 700;
-    font-display: swap;
-    src: url('/assets/fonts/CaustenRound-Bold.woff2') format('woff2');
-}
-@font-face {
-    font-family: 'Causten Round';
-    font-style: normal;
-    font-weight: 800;
-    font-display: swap;
-    src: url('/assets/fonts/CaustenRound-ExtraBold.woff2') format('woff2');
+    /* Status colours are Tailwind's standard ramps, so they read the way
+       they do on most of the web: green good, amber warning, red error.
+       amber / orange / emerald / red keep their defaults; rose is pointed
+       at red because its pink-red sat too close to the brand pink. */
+    --color-rose-50: var(--color-red-50);
+    --color-rose-100: var(--color-red-100);
+    --color-rose-200: var(--color-red-200);
+    --color-rose-300: var(--color-red-300);
+    --color-rose-400: var(--color-red-400);
+    --color-rose-500: var(--color-red-500);
+    --color-rose-600: var(--color-red-600);
+    --color-rose-700: var(--color-red-700);
+    --color-rose-800: var(--color-red-800);
+    --color-rose-900: var(--color-red-900);
 }
 
 /* Alpine: hide elements until initialised to avoid layout flashes. */
@@ -180,20 +152,6 @@
     transition: color var(--ui-motion-control), background-color var(--ui-motion-control);
 }
 
-.workspace-nav-item::before {
-    content: '';
-    position: absolute;
-    inset-block: .65rem;
-    inset-inline-start: 0;
-    width: 3px;
-    border-radius: var(--ui-radius-pill);
-    background: var(--ui-primary);
-    transform: scaleY(0);
-    transition: transform var(--ui-motion-control) var(--workspace-ease);
-}
-
-.workspace-nav-item[aria-current="page"]::before { transform: scaleY(1); }
-
 .workspace-nav-item svg {
     color: var(--ui-muted);
     transition: color 180ms ease, transform 240ms var(--workspace-ease);
@@ -208,8 +166,12 @@
     transform: translateY(-1px);
 }
 
+/* The current page: a soft raised pink pill (tint, hairline ring and a
+   gentle shadow) rather than a separate accent bar. */
 .workspace-nav-item[aria-current="page"] {
-    background: var(--ui-primary-tint);
+    background: linear-gradient(90deg, var(--ui-primary-tint), color-mix(in srgb, var(--ui-primary-tint) 45%, white));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-primary-accent) 22%, transparent),
+                0 6px 14px -10px color-mix(in srgb, var(--ui-primary) 55%, transparent);
     color: var(--ui-primary-hover);
 }
 
@@ -218,8 +180,22 @@
 }
 
 .workspace-nav-item[aria-current="page"]:hover { background: var(--ui-primary-tint-hover); }
+.workspace-nav-item[aria-current="page"] svg { filter: drop-shadow(0 1px 1px color-mix(in srgb, var(--ui-primary) 25%, transparent)); }
 .workspace-nav-item:active { background: var(--ui-surface-pressed); }
 .workspace-nav-item[aria-current="page"]:active { background: var(--ui-primary-tint-pressed); }
+
+/* Sidebar links scroll without a visible scrollbar (wheel, touch and Tab
+   still scroll it); the account row below sits outside the scroll area. */
+.workspace-sidebar-scroll { scrollbar-width: none; }
+.workspace-sidebar-scroll::-webkit-scrollbar { display: none; }
+
+.workspace-account-signout {
+    color: var(--ui-muted);
+    transition: color var(--ui-motion-control), background-color var(--ui-motion-control);
+}
+
+.workspace-account-signout:hover { background: var(--ui-surface-hover); color: var(--ui-heading); }
+.workspace-account-signout:active { background: var(--ui-surface-pressed); }
 
 .workspace-sheet {
     min-height: calc(100svh - 3.5rem);
@@ -364,14 +340,17 @@
     grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--metric-min)), 1fr));
 }
 
-.metric-grid {
-    --metric-min: 13rem;
-    gap: clamp(0.75rem, 1.25vw, 1.25rem);
+@media (width >= 64rem) {
+    :root { --ui-gap-layout: 1.25rem; }
 }
 
-.subscription-metrics {
-    gap: clamp(.75rem, 1.6vw, 1.25rem);
+.metric-grid {
+    --metric-min: 13rem;
+    gap: var(--ui-gap-layout);
 }
+
+/* Stat chips that sit directly on the page follow the card grid's spacing. */
+[data-workspace-view] .supporting-grid { gap: var(--ui-gap-layout); }
 
 .subscription-metrics .metric-card {
     padding: 1rem;
@@ -382,6 +361,16 @@
     --metric-min: 9rem;
 }
 
+/* The Overview's six figures: 2 × 3 on phones, 3 × 2 from tablet up.
+   auto-fit left a lone sixth tile on its own row at laptop widths. */
+.trial-metrics.trial-metrics-six {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (min-width: 40rem) {
+    .trial-metrics.trial-metrics-six { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
 .email-metrics {
     --metric-min: max(8rem, 22%);
 }
@@ -390,18 +379,18 @@
 .overview-analysis,
 .overview-actions {
     display: grid;
-    gap: clamp(.75rem, 1.2vw, 1.125rem);
+    gap: var(--ui-gap-layout);
 }
 
 .overview-analysis,
 .overview-actions {
-    margin-top: clamp(.75rem, 1.2vw, 1.125rem);
+    margin-top: var(--ui-gap-layout);
 }
 
 .overview-metrics {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: clamp(.5rem, 1vw, .875rem);
+    gap: var(--ui-gap-layout);
 }
 
 .metric-card,
@@ -543,6 +532,407 @@
 
 .workspace-link:active { background: var(--ui-surface-pressed); }
 
+/* Sign-in page: the dashboard's white sheet, centred, without the sidebar. */
+.login-shell {
+    display: grid;
+    min-height: 100svh;
+    place-items: center;
+    padding: 1.5rem 1rem;
+}
+
+.login-sheet {
+    width: 100%;
+    max-width: 25rem;
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius-panel);
+    background: var(--color-white);
+    padding: clamp(1.5rem, 4vw, 2.25rem);
+    box-shadow: 0 20px 60px -48px var(--color-slate-500);
+}
+
+.login-field {
+    display: grid;
+    gap: .375rem;
+    color: var(--ui-secondary);
+    font-size: var(--ui-size-control);
+    font-weight: var(--ui-weight-label);
+}
+
+.login-field input {
+    min-height: 2.75rem;
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius-control);
+    background: var(--ui-surface);
+    padding-inline: .875rem;
+    color: var(--ui-heading);
+    font-size: var(--ui-size-body);
+    font-weight: 400;
+    transition: border-color var(--ui-motion-control) ease, box-shadow var(--ui-motion-control) ease;
+}
+
+.login-field input:hover { border-color: var(--ui-line-hover); }
+
+.login-field input:focus {
+    border-color: var(--ui-primary);
+    outline: none;
+    box-shadow: 0 0 0 3px var(--ui-primary-tint-hover);
+}
+
+.login-field input[aria-invalid="true"] { border-color: var(--color-rose-400); }
+
+.login-shell :is(button, a[href]):focus-visible,
+.login-shell .dashboard-switch input:focus-visible + .dashboard-switch-track {
+    outline: 2px solid var(--ui-focus);
+    outline-offset: 2px;
+}
+
+/* Search & Ads: trend tile, filter row, ranked breakdowns, daily table. */
+.gm-heading,
+.gm-trend-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem 1rem;
+}
+
+.gm-heading .workspace-link svg { flex: none; }
+
+.gm-trend-head h3 {
+    color: var(--ui-heading);
+    font-size: var(--ui-size-panel);
+    font-weight: var(--ui-weight-emphasis);
+}
+
+.gm-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+}
+
+.gm-breakdown {
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius-card);
+    background: var(--color-white);
+    padding: clamp(.85rem, 1.35vw, 1.4rem);
+}
+
+.gm-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .6rem .75rem;
+    margin-top: .9rem;
+}
+
+.gm-search {
+    position: relative;
+    flex: 1 1 14rem;
+    min-width: min(100%, 12rem);
+    max-width: 22rem;
+}
+
+.gm-search svg {
+    position: absolute;
+    top: 50%;
+    left: .7rem;
+    width: 1rem;
+    height: 1rem;
+    color: var(--ui-muted);
+    translate: 0 -50%;
+    pointer-events: none;
+}
+
+.gm-search .insight-input { padding-left: 2.1rem; }
+
+.gm-sort {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .45rem;
+}
+
+.gm-filter-label {
+    color: var(--ui-muted);
+    font-size: var(--ui-size-small);
+    font-weight: var(--ui-weight-label);
+}
+
+.gm-export { margin-inline-start: auto; }
+
+.gm-rank-list {
+    display: grid;
+    gap: .35rem;
+}
+
+.gm-rank-row {
+    display: grid;
+    grid-template-columns: 1.75rem minmax(0, 1fr);
+    align-items: start;
+    gap: .75rem;
+    border-radius: var(--ui-radius-row);
+    padding: .5rem .75rem;
+    transition: background-color var(--ui-motion-control) ease;
+    animation: gm-row-in var(--ui-motion-panel) var(--workspace-ease) both;
+    animation-delay: calc(var(--i, 0) * 28ms);
+}
+
+.gm-rank-row:hover { background: var(--ui-surface-subtle); }
+.gm-rank-row:hover .gm-rank-fill { background: var(--ui-teal); }
+
+.rank-track.rank-small-sample .gm-rank-fill {
+    background: repeating-linear-gradient(135deg, var(--ui-secondary-accent) 0 4px, var(--ui-teal-tint-pressed) 4px 7px);
+}
+
+.gm-rank-index {
+    display: grid;
+    height: 1.75rem;
+    place-items: center;
+    border-radius: var(--ui-radius-detail);
+    background: var(--color-slate-100);
+    color: var(--ui-secondary);
+    font-size: var(--ui-size-small);
+    font-weight: var(--ui-weight-emphasis);
+    font-variant-numeric: tabular-nums;
+}
+
+.gm-rank-row:nth-child(-n + 3) .gm-rank-index {
+    background: var(--ui-teal-tint);
+    color: var(--ui-teal);
+}
+
+.gm-rank-main {
+    display: grid;
+    min-width: 0;
+    gap: .3rem;
+}
+
+.gm-rank-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: .5rem 1rem;
+}
+
+.gm-rank-label {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .35rem .5rem;
+    overflow-wrap: anywhere;
+    color: var(--ui-heading);
+    font-size: var(--ui-size-body);
+    font-weight: var(--ui-weight-label);
+}
+
+.gm-rank-link {
+    display: inline-grid;
+    width: 1.5rem;
+    height: 1.5rem;
+    place-items: center;
+    border-radius: var(--ui-radius-detail);
+    color: var(--ui-muted);
+}
+
+.gm-rank-link:hover { background: var(--ui-surface-hover); color: var(--ui-heading); }
+.gm-rank-link svg { width: .875rem; height: .875rem; }
+
+.gm-rank-value {
+    display: flex;
+    flex: none;
+    align-items: baseline;
+    gap: .45rem;
+    text-align: end;
+}
+
+.gm-rank-share,
+.gm-rank-meta {
+    color: var(--ui-muted);
+    font-size: var(--ui-size-small);
+    font-variant-numeric: tabular-nums;
+}
+
+.rank-track .gm-rank-fill {
+    background: var(--ui-secondary-accent);
+    transform-origin: left center;
+    animation: gm-bar-grow 640ms var(--workspace-ease) both;
+    animation-delay: calc(80ms + var(--i, 0) * 35ms);
+}
+
+.gm-table-wrap {
+    max-height: 22rem;
+    overflow: auto;
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius-card);
+    background: var(--color-white);
+}
+
+.gm-table {
+    width: 100%;
+    min-width: 34rem;
+    border-collapse: collapse;
+    font-size: var(--ui-size-control);
+    font-variant-numeric: tabular-nums;
+}
+
+.gm-table th,
+.gm-table td {
+    padding: .55rem .85rem;
+    white-space: nowrap;
+}
+
+.gm-table thead th {
+    position: sticky;
+    top: 0;
+    background: var(--ui-surface-subtle);
+    color: var(--ui-secondary);
+    font-size: var(--ui-size-small);
+    font-weight: var(--ui-weight-label);
+    text-align: left;
+}
+
+.gm-table thead th.text-right { text-align: right; }
+.gm-table tbody th { color: var(--ui-heading); font-weight: var(--ui-weight-label); text-align: left; }
+.gm-table tbody tr + tr { border-top: 1px solid var(--color-slate-100); }
+.gm-table tbody tr:hover { background: var(--ui-surface-subtle); }
+.gm-row-partial td,
+.gm-row-partial th { color: var(--ui-warning); }
+
+@keyframes gm-bar-grow {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+}
+
+@keyframes gm-row-in {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce), print {
+    .gm-rank-row,
+    .gm-rank-fill { animation: none; }
+}
+
+/* Integrations: Google product marks and the "Sign in with Google" button. */
+.integration-card {
+    transition: border-color var(--ui-motion-panel) ease, box-shadow var(--ui-motion-panel) ease;
+}
+
+.integration-card:hover,
+.integration-card:focus-within {
+    border-color: var(--ui-line-hover);
+    box-shadow: 0 18px 40px -34px var(--color-slate-500);
+}
+
+.integration-mark {
+    position: relative;
+    display: grid;
+    width: 3rem;
+    height: 3rem;
+    flex: none;
+    place-items: center;
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius-row);
+    background: var(--ui-surface);
+    transition: transform var(--ui-motion-panel) var(--workspace-ease), box-shadow var(--ui-motion-panel) ease;
+}
+
+.integration-mark > svg {
+    width: 1.625rem;
+    height: 1.625rem;
+}
+
+.integration-card:hover .integration-mark,
+.integration-card:focus-within .integration-mark {
+    transform: translateY(-2px) rotate(-4deg);
+    box-shadow: 0 10px 22px -14px var(--color-slate-500);
+}
+
+.integration-mark-state {
+    position: absolute;
+    right: -.375rem;
+    bottom: -.375rem;
+    display: grid;
+    width: 1.25rem;
+    height: 1.25rem;
+    place-items: center;
+    border: 2px solid var(--color-white);
+    border-radius: var(--ui-radius-pill);
+    color: var(--color-white);
+}
+
+/* Each card carries a status tone: the standard success and warning colours,
+   and teal for the informational .env fallback. */
+.integration-card {
+    --tone: var(--color-slate-400); --tone-ink: var(--ui-secondary); --tone-tint: var(--ui-surface-subtle);
+    box-shadow: 0 1px 2px rgb(15 23 42 / .04), 0 12px 32px -28px rgb(15 23 42 / .45);
+}
+.integration-card[data-tone="success"] { --tone: var(--ui-success-fill); --tone-ink: var(--ui-success); --tone-tint: var(--ui-success-tint); }
+.integration-card[data-tone="warning"] { --tone: var(--ui-warning-fill); --tone-ink: var(--ui-warning); --tone-tint: var(--ui-warning-tint); }
+.integration-card[data-tone="info"] { --tone: var(--ui-secondary-accent); --tone-ink: var(--ui-teal); --tone-tint: var(--ui-teal-tint); }
+.integration-card-head {
+    background:
+        radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--tone-tint) 90%, transparent), transparent 60%),
+        linear-gradient(to bottom, color-mix(in srgb, var(--tone-tint) 70%, white), var(--color-white));
+}
+.integration-status { background: var(--tone-tint); color: var(--tone-ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 35%, transparent); }
+.integration-status-dot { width: .4375rem; height: .4375rem; border-radius: var(--ui-radius-pill); background: var(--tone); }
+.integration-mark { background: var(--color-white); }
+
+.integration-mark-state[data-state="connected"] { background: var(--ui-success-fill); }
+.integration-mark-state[data-state="attention"] { background: var(--ui-warning-fill); }
+
+.integration-help > summary::-webkit-details-marker { display: none; }
+.integration-help-chevron { transition: transform var(--ui-motion-panel) ease; }
+.integration-help[open] .integration-help-chevron { transform: rotate(180deg); }
+.integration-help > summary:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 4px; border-radius: var(--ui-radius-detail); }
+.integration-mark-state > svg { width: .625rem; height: .625rem; }
+
+.google-button {
+    display: inline-flex;
+    min-height: 2.5rem;
+    align-items: center;
+    gap: .625rem;
+    border: 1px solid var(--ui-line-hover);
+    border-radius: var(--ui-radius-control);
+    background: var(--ui-surface);
+    padding: .5rem .9rem .5rem .75rem;
+    color: var(--ui-heading);
+    font-size: var(--ui-size-control);
+    font-weight: var(--ui-weight-label);
+    transition: background-color var(--ui-motion-control) ease, box-shadow var(--ui-motion-control) ease;
+}
+
+.google-button > svg {
+    width: 1.125rem;
+    height: 1.125rem;
+    flex: none;
+    transition: transform var(--ui-motion-control) var(--workspace-ease);
+}
+
+.google-button:where(:hover):where(:not(:disabled)) {
+    background: var(--ui-surface-subtle);
+    box-shadow: 0 1px 2px rgb(60 64 67 / .25), 0 1px 3px 1px rgb(60 64 67 / .12);
+}
+
+.google-button:where(:hover):where(:not(:disabled)) > svg { transform: rotate(-14deg) scale(1.1); }
+.google-button:where(:active):where(:not(:disabled)) { background: var(--ui-surface-pressed); box-shadow: none; }
+.google-button:disabled { opacity: .6; cursor: default; }
+
+@media (prefers-reduced-motion: reduce) {
+    .integration-card,
+    .integration-mark,
+    .google-button,
+    .google-button > svg,
+    .login-field input { transition: none; }
+
+    .integration-card:hover .integration-mark,
+    .integration-card:focus-within .integration-mark,
+    .google-button:hover > svg { transform: none; }
+}
+
 .revenue-footer .workspace-link {
     border-color: transparent;
     background: color-mix(in srgb, var(--color-white) 13%, transparent);
@@ -555,7 +945,9 @@
 
 .revenue-footer .workspace-link:active { background: color-mix(in srgb, var(--color-white) 32%, transparent); }
 
-.metric-label { font-size: var(--ui-size-control); font-weight: var(--ui-weight-label); }
+/* Card label: 14px medium in body ink, so it reads as the figure's name
+   rather than as a footnote beside a 28px value. */
+.metric-label { font-size: var(--ui-size-body); font-weight: var(--ui-weight-label); }
 .metric-note { font-size: var(--ui-size-small); }
 
 .metric-value,
@@ -971,7 +1363,9 @@
     display: block;
     height: 100%;
     border-radius: inherit;
-    background: linear-gradient(90deg, var(--color-teal-500), var(--color-indigo-500));
+    /* One hue for magnitude: a teal→pink gradient made the bar's end colour
+       read as a second measure, and pink is the action colour. */
+    background: var(--ui-secondary-accent);
     transition: width 420ms var(--workspace-ease);
 }
 
@@ -1102,6 +1496,8 @@
 .premium-tone-teal { --premium-tone: var(--ui-secondary-accent); --premium-tint: var(--ui-teal-tint); }
 .premium-tone-pink { --premium-tone: var(--ui-primary-accent); --premium-tint: var(--ui-primary-tint); }
 .premium-tone-amber { --premium-tone: var(--color-amber-500); --premium-tint: var(--color-amber-50); }
+/* Losses and churn: the standard error red, not the brand pink. */
+.premium-tone-red { --premium-tone: var(--ui-danger-fill); --premium-tint: var(--ui-danger-tint); }
 
 .premium-heading,
 .premium-chart-featurebar {
@@ -1386,7 +1782,12 @@
 
 .premium-chart-growth {
     --premium-tint: var(--color-teal-50);
-    height: clamp(17rem, 25vw, 22rem);
+    height: clamp(14rem, 20vw, 18rem);
+}
+
+.premium-chart-level {
+    --premium-tint: var(--color-slate-50);
+    height: clamp(9rem, 12vw, 11rem);
 }
 
 .premium-chart-note { margin-top: .65rem; }
@@ -1428,7 +1829,7 @@
 .customer-workspace,
 .analytics-workspace {
     display: grid;
-    gap: .85rem;
+    gap: var(--ui-gap-layout);
 }
 
 .customer-metrics,
@@ -1456,7 +1857,7 @@
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
-    max-width: 41rem;
+    /* Full width, so the tabs line up with the panel edges beneath them. */
     gap: var(--tab-inset);
     border: 1px solid var(--ui-line);
     border-radius: var(--ui-radius-row);
@@ -1483,7 +1884,8 @@
     display: grid;
     min-width: 0;
     min-height: 2.5rem;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, max-content) auto;
+    justify-content: center;
     align-items: center;
     gap: .4rem;
     border-radius: var(--ui-radius-control);
@@ -1492,7 +1894,7 @@
     font-size: var(--ui-size-control);
     font-weight: var(--ui-weight-label);
     line-height: 1.2;
-    text-align: start;
+    text-align: center;
     transition: background-color var(--ui-motion-control), color var(--ui-motion-control);
 }
 
@@ -2094,7 +2496,6 @@ button.cohort-cell:hover {
 
 @media (prefers-reduced-motion: reduce) {
     .workspace-nav-item,
-    .workspace-nav-item::before,
     .workspace-nav-item svg,
     .period-segment::before,
     .workspace-tabs::before,

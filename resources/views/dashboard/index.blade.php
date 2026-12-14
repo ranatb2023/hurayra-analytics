@@ -180,9 +180,8 @@
     </div>
 @endsection
 
-@if ($hasData)
 @section('toolbar')
-    <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3" @unless ($hasData) x-show="view === 'marketing'" x-cloak @endunless>
         <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
             <div role="group" aria-label="Reporting period" class="period-segment" :style="{ '--period-index': ['week', 'month', 'year', 'custom'].indexOf(granularity) }">
                 @foreach (['week' => 'Week', 'month' => 'Month', 'year' => 'Year', 'custom' => 'Range'] as $g => $periodOption)
@@ -228,7 +227,8 @@
             </template>
         </div>
 
-        <div class="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-start">
+        @if ($hasData)
+        <div class="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-start" x-show="view !== 'marketing'" x-cloak>
             <x-dashboard.switch model="compare" change="apply()" class="pr-2">Compare</x-dashboard.switch>
             <div class="flex items-center gap-2">
                 <a :href="exportHref()" :aria-disabled="!exportHref()"
@@ -243,14 +243,14 @@
                 </a>
             </div>
         </div>
+        @endif
     </div>
 @endsection
-@endif
 
 @section('content')
 @if (! $hasData)
 
-    <div class="mx-auto mt-4 max-w-3xl overflow-hidden rounded-ui-panel border border-dashed border-slate-300 bg-white/70 px-6 py-12 sm:py-16 text-center shadow-sm">
+    <div :hidden="view === 'marketing'" class="mx-auto mt-4 max-w-3xl overflow-hidden rounded-ui-panel border border-dashed border-slate-300 bg-white/70 px-6 py-12 sm:py-16 text-center shadow-sm">
         <span class="mx-auto flex h-16 w-16 items-center justify-center rounded-ui-card bg-linear-to-br from-indigo-500 to-violet-600 text-white shadow-lg shadow-indigo-500/30">
             <svg class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 0 1 3 19.875v-6.75ZM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V8.625ZM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V4.125Z" /></svg>
         </span>
@@ -343,17 +343,18 @@
             <div class="insight-panel overview-list">
                 <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5">
                     <div>
-                        <p class="text-[11px] font-semibold uppercase tracking-wider text-ui-muted">
+                        <p class="ui-eyebrow">
                             Renewals due · next <span x-text="renewals.days"></span> days
                         </p>
                         {{-- The total leads. "23 at first renewal" on its own was
                              read as the number of renewals due. --}}
-                        <h3 class="text-sm font-semibold text-ui-body" data-renewals-headline>
+                        <h3 class="text-sm font-semibold text-ui-body" data-renewals-headline
+                            :class="renewals.loading ? 'animate-pulse text-slate-300' : ''" :aria-busy="renewals.loading.toString()">
                             <span x-text="renewals.total"></span> renewals ·
                             <span x-text="money(renewals.value)"></span>
                         </h3>
-                        <p class="text-[11px] text-ui-muted">
-                            <span class="font-semibold text-amber-600" x-text="renewals.at_first_renewal"></span>
+                        <p class="text-xs text-ui-muted">
+                            <span class="font-semibold text-ui-warning" x-text="renewals.at_first_renewal"></span>
                             at first renewal — half never survive it
                         </p>
                     </div>
@@ -375,7 +376,7 @@
                             </li>
                         </template>
                     </ul>
-                    <p x-show="!renewals.rows.length" x-cloak class="px-5 py-6 text-center text-xs text-ui-muted">
+                    <p x-show="!renewals.rows.length && !renewals.loading" x-cloak class="px-5 py-6 text-center text-xs text-ui-muted">
                         Nothing scheduled in this window.
                     </p>
                 </div>
@@ -385,7 +386,7 @@
                 <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5">
                     <div>
                         <h3 class="text-sm font-semibold text-ui-body">Where subscribers come from</h3>
-                        <p class="text-[11px] text-ui-muted" x-text="segments.scope === 'all' ? 'Second payments · all sign-ups' : (periodLabel ? 'Second payments · ' + periodLabel + ' sign-ups' : 'Second payments · selected period')"></p>
+                        <p class="text-xs text-ui-muted" x-text="segments.scope === 'all' ? 'Second payments · all sign-ups' : (periodLabel ? 'Second payments · ' + periodLabel + ' sign-ups' : 'Second payments · selected period')"></p>
                     </div>
                     <button type="button" @click="view = 'acquisition'; $nextTick(() => goToSection('acquisition', true))"
                             class="workspace-link shrink-0">View segments <span aria-hidden="true">→</span></button>
@@ -396,15 +397,14 @@
                          n = 13 read 69.2%), so it is greyed and labelled. --}}
                     <template x-for="r in segments.rows.slice(0, 6)" :key="r.segment">
                         <div class="flex items-center gap-3 py-1.5" data-segment-row
-                             :class="r.reliable ? '' : 'opacity-50'"
                              :title="r.reliable ? '' : `Only ${r.eligible} subscriptions old enough to judge — too few to act on`">
-                            <span class="w-28 shrink-0 truncate text-xs font-medium text-ui-secondary">
-                                <span x-text="segmentName(r.segment)" :title="segmentSourcesTitle(r)"></span>
-                                <span x-show="! r.reliable" class="ml-1 text-[10px] font-semibold text-amber-700">n too small</span>
+                            <span class="w-32 shrink-0 text-xs font-medium text-ui-secondary">
+                                <span class="block truncate" x-text="segmentName(r.segment)" :title="segmentSourcesTitle(r)"></span>
+                                <span x-show="! r.reliable" class="block text-xs font-normal text-ui-warning">Too few to judge</span>
                             </span>
                             <span class="h-1.5 flex-1 overflow-hidden rounded-ui-pill bg-slate-100">
                                 <span class="block h-full rounded-ui-pill"
-                                      :class="r.reliable ? 'bg-linear-to-r from-sky-400 to-indigo-500' : 'bg-slate-300'"
+                                      :class="r.reliable ? 'bg-(--ui-secondary-accent)' : 'bg-slate-300'"
                                       :style="`width: ${(r.reliable ? repeatBarWidth(r.repeat_pct) : '0%')}`"></span>
                             </span>
                             <span class="w-10 shrink-0 text-right text-xs font-semibold tabular-nums"
@@ -417,22 +417,22 @@
             </div>
         </div>
 
-        <p class="mt-4 text-xs leading-relaxed text-ui-muted" x-text="periodSummary()"></p>
+        <p class="mt-3 text-xs leading-relaxed text-ui-muted" x-text="periodSummary()"></p>
 
         {{-- Trial packs at a glance. The full breakdown and the list live on
              the Subscribers page; this is the summary of it. --}}
-        <div class="mt-4 rounded-ui-card border border-slate-200/70 bg-slate-50/60 p-5 shadow-sm" data-trial-overview>
+        <div class="mt-(--ui-gap-layout) rounded-ui-card border border-slate-200/70 bg-slate-50/60 p-5 shadow-sm" data-trial-overview>
             <div class="mb-3 flex items-center justify-between gap-3">
                 <div>
                     <h3 class="text-sm font-semibold text-ui-body">Trial packs</h3>
-                    <p class="text-[11px] text-ui-muted">sold in <span x-text="periodLabel"></span>, and what became of them</p>
+                    <p class="text-xs text-ui-muted">sold in <span x-text="periodLabel || 'this period'"></span>, and what became of them</p>
                 </div>
                 <button type="button" @click="view = 'subscribers'; $nextTick(() => goToSection('trial-packs'))"
-                        class="shrink-0 text-xs font-semibold text-ui-muted transition hover:text-ui-body">Details →</button>
+                        class="workspace-link shrink-0">Details <span aria-hidden="true">→</span></button>
             </div>
             @if ($trialAvailable)
                 <p x-show="trials.error" x-cloak class="mb-3 text-xs text-rose-600" x-text="trials.error"></p>
-                <div class="trial-metrics">
+                <div class="trial-metrics trial-metrics-six">
                     @include('dashboard.partials.trial-tile', ['label' => 'Trial packs sold',
                         'value' => 'trials.sold.orders',
                         'sub' => "`\${money(trials.sold.revenue)} · \${trials.sold.with_subscription} with a subscription`",
@@ -444,7 +444,6 @@
                     @include('dashboard.partials.trial-tile', ['label' => 'Trial → paid',
                         'value' => "trials.started.conversion_rate === null ? '—' : `\${trials.started.conversion_rate}%`",
                         'sub' => "`\${trials.started.converted} paid · \${trials.started.awaiting} still deciding`",
-                        'tone' => 'text-emerald-700',
                         'help' => 'Of this period\'s trial subscriptions that have decided either way: paid at least one full-price renewal ÷ (paid + cancelled before paying). Ones still waiting for their first renewal are left out until they decide.'])
                     @include('dashboard.partials.trial-tile', ['label' => 'First full payments',
                         'value' => 'trials.converted_in_period',
@@ -457,7 +456,6 @@
                     @include('dashboard.partials.trial-tile', ['label' => 'Churn · trial subs',
                         'value' => "trials.book.churn_rate === null ? '—' : `\${trials.book.churn_rate}%`",
                         'sub' => "`\${trials.book.churned} lost this period`",
-                        'tone' => 'text-rose-700',
                         'help' => 'Real churn (as on the Overview) counted over trial-started subscribers only.'])
                 </div>
             @else
@@ -482,13 +480,13 @@
         @endforeach
     </div>
 
-    <div class="mt-3 supporting-grid">
+    <div class="mt-(--ui-gap-layout) supporting-grid">
         @foreach ($stateChips as $key => $c)
             @include('dashboard.partials.stat-chip', ['key' => $key, 'm' => $c])
         @endforeach
     </div>
 
-    <div class="insight-panel record-browser mt-3">
+    <div class="insight-panel record-browser mt-(--ui-gap-layout)">
         @include('dashboard.partials.workspace-tabs', [
             'tabPrefix' => 'subscribers',
             'tablistLabel' => 'Subscriber insights',
@@ -517,7 +515,7 @@
     @include('dashboard.partials.hold-breakdown')
     @include('dashboard.partials.signup-outcomes')
 
-    <div class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-ui-card border border-slate-200 bg-teal-50 px-5 py-4">
+    <div class="mt-(--ui-gap-layout) flex flex-wrap items-center justify-between gap-3 rounded-ui-card border border-slate-200 bg-teal-50 px-5 py-4">
         <div>
             <h3 class="font-semibold text-ui-heading">Cancellation feedback</h3>
             <p class="text-xs text-ui-secondary">See cancellation reasons and responses to retention offers.</p>
@@ -540,7 +538,7 @@
 
     {{-- Drill-down: the actual rows behind "Subscribers Lost", so the number is
          checkable against WooCommerce rather than taken on trust. --}}
-    <div id="subscribers-lost" data-section="subscribers-lost" tabindex="-1" class="mt-3 page-anchor print-block overflow-hidden rounded-ui-card border border-slate-200/70 bg-white shadow-sm" :hidden="!lost.open" x-cloak>
+    <div id="subscribers-lost" data-section="subscribers-lost" tabindex="-1" class="mt-(--ui-gap-layout) page-anchor print-block overflow-hidden rounded-ui-card border border-slate-200/70 bg-white shadow-sm" :hidden="!lost.open" x-cloak>
         <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 p-5">
             <div>
                 <h3 class="text-sm font-semibold text-ui-body">
@@ -573,7 +571,7 @@
                 <div x-show="lostSummary().identifiable > 0" x-cloak
                      class="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-slate-100 bg-slate-50/60 px-5 py-3 text-xs text-ui-secondary">
                     <span>
-                        <span class="text-base font-semibold text-emerald-600" x-text="lostSummary().resubscribed"></span>
+                        <span class="text-base font-semibold text-emerald-700" x-text="lostSummary().resubscribed"></span>
                         of <span class="font-semibold" x-text="lostSummary().identifiable"></span>
                         resubscribed with the same email
                         (<span class="font-semibold" x-text="`${lostSummary().rate}%`"></span>)
@@ -604,7 +602,7 @@
                     </span>
                     <span x-show="lostSummary().recurring_recovered > 0">
                         recovered by still-active win-backs
-                        <span class="font-semibold text-emerald-600" x-text="money(lostSummary().recurring_recovered)"></span>
+                        <span class="font-semibold text-emerald-700" x-text="money(lostSummary().recurring_recovered)"></span>
                     </span>
                     <span>
                         lifetime spend of these customers
@@ -653,11 +651,11 @@
                 'help' => 'All subscribers who started on a trial pack (any period) active at the period end, with their MRR and Real churn.'])
         </div>
 
-        <div class="mt-3 overflow-hidden rounded-ui-card border border-slate-200/70 bg-white shadow-sm">
+        <div class="mt-(--ui-gap-layout) overflow-hidden rounded-ui-card border border-slate-200/70 bg-white shadow-sm">
             <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5">
                 <div>
                     <h3 class="text-sm font-semibold text-ui-body">Trial subscriptions started in <span x-text="periodLabel"></span></h3>
-                    <p class="text-[11px] text-ui-muted">newest first</p>
+                    <p class="text-xs text-ui-muted">newest first</p>
                 </div>
                 <div class="insight-switch" role="group" aria-label="Trial subscription status">
                     @foreach (['all' => 'All', 'converted' => 'Paid', 'awaiting' => 'Awaiting', 'cancelled_before_paying' => 'Cancelled'] as $f => $fl)
@@ -697,13 +695,13 @@
         @endforeach
     </div>
 
-    <div class="mt-3 supporting-grid">
+    <div class="mt-(--ui-gap-layout) supporting-grid">
         @foreach ($retentionChips as $key => $c)
             @include('dashboard.partials.stat-chip', ['key' => $key, 'm' => $c])
         @endforeach
     </div>
 
-    <div class="insight-panel record-browser mt-3">
+    <div class="insight-panel record-browser mt-(--ui-gap-layout)">
         @include('dashboard.partials.workspace-tabs', [
             'tabPrefix' => 'retention',
             'tablistLabel' => 'Retention insights',
@@ -768,11 +766,11 @@
             <a href="{{ route('uploads.index') }}" class="workspace-link no-print premium-action">Upload CSV <span aria-hidden="true">&#8599;&#65038;</span></a>
         </div>
 
-        <div x-show="cs().rows.length" x-cloak class="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-5">
+        <div x-show="cs().rows.length" x-cloak class="mt-(--ui-gap-layout) grid grid-cols-1 gap-(--ui-gap-layout) lg:grid-cols-5">
             {{-- Reasons --}}
             <div class="lg:col-span-3">
-                <p class="mb-2 text-xs font-semibold uppercase tracking-wider text-ui-muted">
-                    Why they cancelled <span class="normal-case font-medium" x-text="`· ${cs().surveys} forms`"></span>
+                <p class="ui-eyebrow mb-2">
+                    Why they cancelled <span x-text="`· ${cs().surveys} forms`"></span>
                 </p>
                 <div class="space-y-1.5">
                     <template x-for="r in cs().reasons" :key="r.reason ?? 'none'">
@@ -797,7 +795,7 @@
                 <button type="button" @click="toggleCancelReason('retention')"
                         class="block w-full rounded-ui-row border border-emerald-200/70 bg-emerald-50/50 p-4 text-left transition hover:border-emerald-300"
                         :class="cancelSurvey.open && cancelSurvey.filter === 'retention' ? 'ring-2 ring-emerald-500' : ''">
-                    <p class="text-xs font-semibold uppercase tracking-wider text-emerald-700">Retention discount</p>
+                    <p class="text-xs font-medium text-emerald-700">Retention discount</p>
                     <p class="mt-1 text-sm text-ui-body">
                         <span class="text-2xl font-semibold text-emerald-700" x-text="cs().retention.accepted ?? 0"></span>
                         accepted · <span class="font-semibold" x-text="cs().retention.declined ?? 0"></span> declined
@@ -807,13 +805,13 @@
                         <span class="font-semibold" x-text="cs().retention.stayed ?? 0"></span> still subscribed ·
                         <span class="font-semibold" x-text="cs().retention.cancelled_anyway ?? 0"></span> cancelled anyway
                     </p>
-                    <p x-show="cs().offers_without_survey > 0" class="mt-1 text-[10px] text-ui-muted"
+                    <p x-show="cs().offers_without_survey > 0" class="mt-1 text-xs text-ui-muted"
                        x-text="`incl. ${cs().offers_without_survey} who accepted with no form on record`"></p>
                 </button>
 
                 <div class="grid grid-cols-2 gap-3 text-xs">
                     <div class="rounded-ui-row border border-slate-200/70 p-3">
-                        <p class="mb-1.5 font-semibold uppercase tracking-wider text-ui-muted">Satisfaction</p>
+                        <p class="ui-eyebrow mb-1.5">Satisfaction</p>
                         <template x-for="[k, v] in Object.entries(cs().satisfaction ?? {})" :key="k">
                             <div class="flex justify-between gap-2" x-show="v > 0">
                                 <span class="text-ui-secondary" x-text="pretty(k)"></span><span class="font-semibold tabular-nums text-ui-body" x-text="v"></span>
@@ -821,7 +819,7 @@
                         </template>
                     </div>
                     <div class="rounded-ui-row border border-slate-200/70 p-3">
-                        <p class="mb-1.5 font-semibold uppercase tracking-wider text-ui-muted">Would return</p>
+                        <p class="ui-eyebrow mb-1.5">Would return</p>
                         <template x-for="[k, v] in Object.entries(cs().would_return ?? {})" :key="k">
                             <div class="flex justify-between gap-2" x-show="v > 0">
                                 <span class="text-ui-secondary" x-text="pretty(k)"></span><span class="font-semibold tabular-nums text-ui-body" x-text="v"></span>
@@ -946,4 +944,5 @@
 </div>
 
 @endif
+@include('dashboard.partials.google-marketing')
 @endsection

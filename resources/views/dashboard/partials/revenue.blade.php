@@ -77,7 +77,7 @@
 
         <section id="recurring-revenue" class="workspace-tab-panel" role="tabpanel" aria-labelledby="revenue-tab-recurring-revenue"
                  tabindex="0" :hidden="activeTab !== 'recurring-revenue'" x-cloak>
-            <div class="supporting-grid mb-3">
+            <div class="supporting-grid mb-(--ui-gap-layout)">
                 @foreach (['arr', 'arpu'] as $key)
                     @include('dashboard.partials.stat-chip', ['key' => $key, 'm' => $totalChips[$key]])
                 @endforeach
@@ -87,8 +87,18 @@
                          x-effect="if (view === 'revenue' && activeTab === 'recurring-revenue' && churn.rows.length) $nextTick(() => renderMrrChart())">
                     <h2 id="recurring-trend-title">Recurring revenue trend</h2>
                     <p class="workspace-panel-description" x-show="churn.rows.length">Monthly recurring revenue and revenue per paying subscriber · 12 months to <span x-text="historyEndLabel()"></span></p>
-                    <div class="premium-chart-well premium-tone-teal mt-3" :hidden="!churn.rows.length">
-                        <canvas x-ref="mrrCanvas" role="img" aria-label="Monthly recurring revenue and revenue per paying subscriber"></canvas>
+                    {{-- Two charts on the same months, one scale each: the total,
+                         then what one subscriber pays. MRR is the two multiplied,
+                         so growth and price changes read apart. --}}
+                    <div :hidden="!churn.rows.length">
+                        <p class="premium-chart-kpi-label mt-3 mb-2">Monthly recurring revenue</p>
+                        <div class="premium-chart-well premium-tone-teal">
+                            <canvas x-ref="mrrCanvas" role="img" aria-label="Monthly recurring revenue for each month"></canvas>
+                        </div>
+                        <p class="premium-chart-kpi-label mt-4 mb-2">Revenue per paying subscriber</p>
+                        <div class="premium-chart-well premium-chart-level">
+                            <canvas x-ref="arpuCanvas" role="img" aria-label="Monthly revenue per paying subscriber"></canvas>
+                        </div>
                     </div>
                     <p class="premium-chart-note premium-note-partial" x-show="churn.rows.length && partialMonthLabel()">The dashed segment marks <span x-text="partialMonthLabel()"></span> as a partial month.</p>
                     <p class="insight-empty mt-3" x-show="!churn.rows.length">No recurring revenue history is available for this period.</p>
@@ -104,12 +114,12 @@
         <section id="orders" data-section="orders" class="workspace-tab-panel page-anchor" role="tabpanel" aria-labelledby="revenue-tab-orders"
                  tabindex="0" :hidden="activeTab !== 'orders'" x-cloak>
             <h2>Orders</h2>
-            <div class="metric-grid analytics-metrics mt-3">
+            <div class="metric-grid analytics-metrics mt-(--ui-gap-layout)">
                 @foreach ($orderCards as $key => $c)
                     @include('dashboard.partials.card', ['key' => $key, 'm' => $c])
                 @endforeach
             </div>
-            <div class="supporting-grid mt-3">
+            <div class="supporting-grid mt-(--ui-gap-layout)">
                 @foreach ($orderChips + ['average_order_value' => $totalChips['average_order_value']] as $key => $c)
                     @include('dashboard.partials.stat-chip', ['key' => $key, 'm' => $c])
                 @endforeach

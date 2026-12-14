@@ -1,6 +1,6 @@
 @php
     $rule ??= null;
-    $input = 'mt-1 block min-h-10 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20';
+    $input = 'ui-field';
 @endphp
 <form action="{{ $rule ? route('channels.update', $rule) : route('channels.store') }}" method="POST"
       aria-label="{{ $rule ? 'Edit rule for '.$rule->channel : 'Add channel rule' }}"
@@ -9,28 +9,28 @@
     @if ($rule)
         @method('PUT')
     @endif
-    <label class="min-w-0 text-xs font-semibold text-slate-500">
+    <label class="ui-field-label">
         Priority
         <input name="priority" type="number" value="{{ $priority }}" class="{{ $input }}">
     </label>
-    <label class="min-w-0 text-xs font-semibold text-slate-500">
+    <label class="ui-field-label">
         Channel
         <input name="channel" value="{{ $rule?->channel }}" placeholder="e.g. TikTok" class="{{ $input }}">
     </label>
-    <label class="col-span-2 min-w-0 text-xs font-semibold text-slate-500 sm:col-span-1">
+    <label class="ui-field-label col-span-2 sm:col-span-1">
         Sources
         <input name="sources" value="{{ $rule?->sources }}" placeholder="tiktok.com, tiktok" title="{{ $rule?->sources }}" class="{{ $input }}">
     </label>
-    <label class="col-span-2 min-w-0 text-xs font-semibold text-slate-500 sm:col-span-1">
+    <label class="ui-field-label col-span-2 sm:col-span-1">
         Mediums
         <input name="mediums" value="{{ $rule?->mediums }}" placeholder="Any" class="{{ $input }}">
     </label>
     <div class="col-span-2 flex flex-wrap items-center justify-end gap-2 xl:col-span-1">
         @if ($rule)
-            <button type="submit" class="min-h-10 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-700">Save</button>
-            <button type="submit" form="delete-{{ $rule->id }}" class="min-h-10 rounded-lg border border-slate-200 px-3 text-xs font-medium text-rose-600 hover:bg-rose-50">Delete</button>
+            <button type="submit" class="ui-button-secondary min-h-10">Save</button>
+            <button type="submit" form="delete-{{ $rule->id }}" class="ui-button-danger min-h-10">Delete</button>
         @else
-            <button type="submit" class="min-h-10 rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-500">Add rule</button>
+            <button type="submit" class="ui-button-primary min-h-10">Add rule</button>
         @endif
     </div>
 </form>

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\DataHealthService;
+use App\Support\Csv;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -24,10 +25,10 @@ class DataHealthController extends Controller
 
         return response()->streamDownload(function () use ($data) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, array_values($data['columns']));
+            Csv::put($out, array_values($data['columns']));
 
             foreach ($data['rows'] as $row) {
-                fputcsv($out, array_map(fn ($key) => $row[$key] ?? '', array_keys($data['columns'])));
+                Csv::put($out, array_map(fn ($key) => $row[$key] ?? '', array_keys($data['columns'])));
             }
         }, 'hurayra-data-health-'.$section.'.csv', ['Content-Type' => 'text/csv']);
     }

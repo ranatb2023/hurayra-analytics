@@ -1,4 +1,4 @@
-<section class="insight-panel premium-module print-block mt-4" aria-labelledby="hold-breakdown-title" x-insight-motion>
+<section class="insight-panel premium-module print-block mt-(--ui-gap-layout)" aria-labelledby="hold-breakdown-title" x-insight-motion>
     <div class="premium-heading">
         <div>
             <h3 id="hold-breakdown-title">On hold by reason</h3>
