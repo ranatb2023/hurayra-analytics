@@ -21,5 +21,15 @@ return [
         'developer_token' => env('GOOGLE_ADS_DEVELOPER_TOKEN'),
         'customer_id' => env('GOOGLE_ADS_CUSTOMER_ID'),
         'login_customer_id' => env('GOOGLE_ADS_LOGIN_CUSTOMER_ID'),
+
+        // Read Google Ads from BigQuery instead of the Google Ads API, from the
+        // tables a BigQuery Data Transfer writes (ads_*_<GOOGLE_ADS_CUSTOMER_ID>).
+        // Used when no Ads account is connected in Settings; needs no API access.
+        'bigquery' => [
+            'credentials_path' => env('GOOGLE_ADS_BIGQUERY_CREDENTIALS'),
+            'project' => env('GOOGLE_ADS_BIGQUERY_PROJECT'),
+            'dataset' => env('GOOGLE_ADS_BIGQUERY_DATASET', 'raw_google_ads'),
+            'location' => env('GOOGLE_ADS_BIGQUERY_LOCATION'),
+        ],
     ],
 ];

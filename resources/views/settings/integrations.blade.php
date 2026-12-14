@@ -40,6 +40,7 @@
                     (bool) $connection?->reauth_required => ['Reconnect needed', 'warning', 'attention'],
                     $connection && ! $connection->account_id => ['Choose an account', 'warning', 'attention'],
                     (bool) $connection => ['Connected', 'success', 'connected'],
+                    $item['fallback'] !== null && $item['fallback_via'] === 'bigquery' => ['Using BigQuery', 'info', null],
                     $item['fallback'] !== null => ['Using .env settings', 'info', null],
                     default => ['Not connected', 'warning', null],
                 };
@@ -98,6 +99,18 @@
                                 @endforeach
                             </ul>
                         </div>
+                    @elseif ($item['fallback_via'] === 'bigquery')
+                        <dl class="grid gap-3 rounded-ui-row bg-(--ui-surface-subtle) px-4 py-3 text-sm sm:grid-cols-2">
+                            <div class="min-w-0">
+                                <dt class="text-xs text-ui-muted">Ads account</dt>
+                                <dd class="mt-0.5 text-ui-heading tabular-nums">{{ substr($item['fallback'], 0, 3) }}-{{ substr($item['fallback'], 3, 3) }}-{{ substr($item['fallback'], 6) }}</dd>
+                            </div>
+                            <div class="min-w-0">
+                                <dt class="text-xs text-ui-muted">Read from BigQuery</dt>
+                                <dd class="mt-0.5 break-all text-ui-heading">{{ \App\Services\GoogleAdsBigQueryService::label() }}</dd>
+                            </div>
+                        </dl>
+                        <p class="text-xs text-ui-secondary">Copied daily by a BigQuery Data Transfer, so figures run about a day behind. No Google Ads API access is needed.</p>
                     @else
                         <dl class="rounded-ui-row bg-(--ui-surface-subtle) px-4 py-3 text-sm">
                             <dt class="text-xs text-ui-muted">{{ $product['account'] }} from .env</dt>
@@ -120,6 +133,9 @@
                                 </span>
                             @endif
                         </p>
+                        @if ($snapshot->failed && ! $connection && filled($snapshot->details['error'] ?? null))
+                            <p role="alert" class="rounded-ui-row border border-rose-200 bg-rose-50 px-3 py-2.5 text-[13px] text-rose-700">{{ $snapshot->details['error'] }}</p>
+                        @endif
                     @endif
 
                     @if ($connection?->last_error)
