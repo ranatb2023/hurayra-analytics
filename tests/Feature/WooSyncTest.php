@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Record;
+use App\Services\CancellationSurveyImportService;
 use App\Services\CsvImportService;
 use App\Services\DataFreshness;
 use App\Services\StatusHistoryImportService;
@@ -47,13 +48,14 @@ class WooSyncTest extends TestCase
     /** @param  array<int, array<string, mixed>>  $orders */
     private function syncWith(array $orders, array $notes = [], ?callable $expectSince = null): WooSyncService
     {
-        $sync = Mockery::mock(WooSyncService::class, [new CsvImportService, new StatusHistoryImportService])->makePartial();
+        $sync = Mockery::mock(WooSyncService::class, [new CsvImportService, new StatusHistoryImportService, new CancellationSurveyImportService])->makePartial();
         $sync->shouldReceive('fetchOrders')->andReturnUsing(function (?string $since) use ($orders, $expectSince) {
             $expectSince && $expectSince($since);
 
             return $orders;
         });
         $sync->shouldReceive('fetchStatusNotes')->andReturn($notes);
+        $sync->shouldReceive('fetchCancellationSurveys')->andReturn([]);
 
         return $sync;
     }

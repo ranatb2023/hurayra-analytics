@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Services\WooSyncService;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 use Throwable;
 
 class SyncWooCommerce extends Command
@@ -34,6 +35,12 @@ class SyncWooCommerce extends Command
             $result['changes'],
             $result['since'] === null ? '(full read)' : 'changed since '.$result['since'].' GMT',
         ));
+
+        if ($result['surveys'] !== null) {
+            $this->info(sprintf('Synced %d cancellation form rows.', $result['surveys']));
+        } elseif (($error = DB::table('sync_state')->where('key', WooSyncService::SURVEYS_ERROR)->value('value')) !== null) {
+            $this->warn('Cancellation form not synced: '.$error);
+        }
 
         return self::SUCCESS;
     }
