@@ -189,6 +189,135 @@
 .workspace-sidebar-scroll { scrollbar-width: none; }
 .workspace-sidebar-scroll::-webkit-scrollbar { display: none; }
 
+.workspace-account-link {
+    transition: background-color var(--ui-motion-control);
+}
+
+.workspace-account-link:hover { background: var(--ui-surface-hover); }
+.workspace-account-link:active { background: var(--ui-surface-pressed); }
+.workspace-account-link[aria-current="page"] { background: var(--ui-primary-tint); }
+
+/* Profile page: centred header, shortcut chips, a nudge card and a list of
+   rows that open in place. */
+.profile-name {
+    color: var(--ui-heading);
+    font-family: var(--font-display);
+    font-size: 1.5rem;
+    font-weight: var(--ui-weight-emphasis);
+    line-height: 1.2;
+}
+
+@media (min-width: 40rem) {
+    .profile-name { font-size: 1.75rem; }
+}
+
+.profile-avatar-edit {
+    border: 1px solid var(--ui-line);
+    background: var(--ui-surface);
+    color: var(--ui-heading);
+    box-shadow: 0 1px 3px rgb(15 23 42 / .12);
+    transition: background-color var(--ui-motion-control), color var(--ui-motion-control);
+}
+
+.profile-avatar-edit:hover { background: var(--ui-primary-tint); color: var(--ui-primary); }
+.profile-avatar-edit:active { background: var(--ui-surface-pressed); }
+
+.profile-chip {
+    display: inline-flex;
+    min-height: 2.5rem;
+    align-items: center;
+    border: 1px solid var(--ui-line-hover);
+    border-radius: var(--ui-radius-control);
+    background: var(--ui-surface);
+    padding-inline: 1.1rem;
+    color: var(--ui-heading);
+    font-size: var(--ui-size-body);
+    font-weight: var(--ui-weight-label);
+    transition: background-color var(--ui-motion-control), border-color var(--ui-motion-control);
+}
+
+.profile-chip:hover { border-color: var(--ui-primary-accent); background: var(--ui-primary-tint); }
+.profile-chip:active { background: var(--ui-surface-pressed); }
+
+.profile-tip { background: var(--ui-primary-tint); }
+
+.profile-text-button {
+    min-height: 2.25rem;
+    border-radius: var(--ui-radius-control);
+    padding-inline: .9rem;
+    color: var(--ui-heading);
+    font-size: var(--ui-size-control);
+    font-weight: var(--ui-weight-label);
+    transition: background-color var(--ui-motion-control);
+}
+
+.profile-text-button:hover { background: rgb(255 255 255 / .7); }
+.profile-text-button:active { background: var(--ui-surface); }
+
+.profile-row {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 1rem;
+    padding: 1rem 1.25rem;
+    text-align: left;
+}
+
+@media (min-width: 40rem) {
+    .profile-row { padding-inline: 1.5rem; }
+}
+
+button.profile-row { transition: background-color var(--ui-motion-control); }
+button.profile-row:hover { background: var(--ui-surface-hover); }
+button.profile-row:active { background: var(--ui-surface-pressed); }
+button.profile-row[aria-expanded="true"] { background: var(--ui-surface-subtle); }
+
+.profile-row-label {
+    width: 6.5rem;
+    flex-shrink: 0;
+    color: var(--ui-secondary);
+    font-size: var(--ui-size-control);
+    font-weight: var(--ui-weight-label);
+}
+
+.profile-row-value {
+    min-width: 0;
+    flex: 1;
+    color: var(--ui-heading);
+    font-size: var(--ui-size-body);
+}
+
+.profile-row-chevron {
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
+    color: var(--ui-muted);
+    transition: transform var(--ui-motion-control);
+}
+
+/* Narrow screens: label above value, actions below. */
+@media (max-width: 39.99rem) {
+    .profile-row-static { flex-wrap: wrap; }
+    .profile-row-static .profile-row-label { width: 100%; }
+}
+
+.profile-row-form {
+    display: grid;
+    gap: 1rem;
+    border-top: 1px solid var(--color-slate-100);
+    background: var(--ui-surface-subtle);
+    padding: 1.25rem;
+}
+
+@media (min-width: 40rem) {
+    /* Lines the fields up under the row values (label 6.5rem + 1rem gap). */
+    .profile-row-form { padding: 1.25rem 1.5rem 1.5rem calc(1.5rem + 7.5rem); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .profile-row-chevron, .profile-chip, .profile-avatar-edit, button.profile-row { transition: none; }
+}
+
 .workspace-account-signout {
     color: var(--ui-muted);
     transition: color var(--ui-motion-control), background-color var(--ui-motion-control);
