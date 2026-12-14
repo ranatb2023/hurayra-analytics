@@ -159,6 +159,33 @@ class GoogleIntegrationTest extends TestCase
             ->assertJsonPath('ads.summary.cost_micros', 5000000);
     }
 
+    public function test_ads_picker_explains_why_google_refused_every_account(): void
+    {
+        $this->grantedScope = GoogleOAuth::SCOPES['ads'];
+        $this->fakeGoogle([
+            'https://googleads.googleapis.com/v26/customers:listAccessibleCustomers' => Http::response([
+                'resourceNames' => ['customers/5555555555'],
+            ]),
+            'https://googleads.googleapis.com/v26/customers/*' => Http::response([[
+                'error' => [
+                    'code' => 403,
+                    'message' => 'The caller does not have permission',
+                    'details' => [['errors' => [[
+                        'errorCode' => ['authorizationError' => 'DEVELOPER_TOKEN_NOT_APPROVED'],
+                        'message' => 'The developer token is only approved for use with test accounts.',
+                    ]]]],
+                ],
+            ]], 403),
+        ]);
+
+        $this->signIn('ads')->assertRedirect(route('integrations.index'));
+        $this->get('/settings/integrations')->assertOk()
+            ->assertSee('would not read it')
+            ->assertSee('only has test access')
+            ->assertSee('DEVELOPER_TOKEN_NOT_APPROVED')
+            ->assertDontSee('has no active Ads accounts');
+    }
+
     public function test_callback_rejects_a_forged_state_a_denial_and_a_missing_scope(): void
     {
         $this->grantedScope = 'https://www.googleapis.com/auth/userinfo.profile';

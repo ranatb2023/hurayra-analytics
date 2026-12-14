@@ -133,7 +133,12 @@
                             <p role="alert" class="rounded-ui-row border border-rose-200 bg-rose-50 px-3 py-2.5 text-[13px] text-rose-700">{{ $item['choice_error'] }}</p>
                         @elseif (empty($item['choices']))
                             <p class="rounded-ui-row bg-(--ui-surface-subtle) px-3 py-2.5 text-[13px] text-ui-body">
-                                This Google account has no {{ $source === 'gsc' ? 'verified properties' : 'active Ads accounts' }}. Disconnect and use another account.
+                                @if ($source === 'gsc')
+                                    This Google account has no verified properties. Disconnect and use another account.
+                                @else
+                                    This Google account has no active Ads accounts it can report on. Check it is added to the Ads account
+                                    in Google Ads &gt; Admin &gt; Access and security, then disconnect and connect again.
+                                @endif
                             </p>
                         @else
                             <form method="POST" action="{{ route('integrations.select', $source) }}" class="flex flex-wrap items-end gap-2">
