@@ -102,6 +102,7 @@ class GoogleAdsReportingService
 
         $hint = match ($code) {
             'DEVELOPER_TOKEN_NOT_APPROVED' => 'The developer token (GOOGLE_ADS_DEVELOPER_TOKEN) only has test access, which cannot read live accounts. Apply for Basic access in Google Ads > Tools > API Center.',
+            'CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION' => 'The Google Cloud project behind the OAuth client is only approved for test accounts. Apply for Basic access in Google Ads > Tools > API Center (on the manager account), then reconnect.',
             'DEVELOPER_TOKEN_PROHIBITED', 'DEVELOPER_TOKEN_INVALID' => 'Google rejected the developer token (GOOGLE_ADS_DEVELOPER_TOKEN). Copy it again from Google Ads > Tools > API Center.',
             'CUSTOMER_NOT_ENABLED' => 'The Ads account is not active yet. Finish its setup and billing in Google Ads, then try again.',
             'USER_PERMISSION_DENIED' => 'This Google user has no access to the account. Add it in Google Ads > Admin > Access and security.',

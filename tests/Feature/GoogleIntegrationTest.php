@@ -186,6 +186,27 @@ class GoogleIntegrationTest extends TestCase
             ->assertDontSee('has no active Ads accounts');
     }
 
+    public function test_ads_picker_explains_a_cloud_project_limited_to_test_accounts(): void
+    {
+        $this->grantedScope = GoogleOAuth::SCOPES['ads'];
+        $this->fakeGoogle([
+            'https://googleads.googleapis.com/v26/customers:listAccessibleCustomers' => Http::response([
+                'resourceNames' => ['customers/5555555555'],
+            ]),
+            'https://googleads.googleapis.com/v26/customers/*' => Http::response([[
+                'error' => ['code' => 403, 'message' => 'The caller does not have permission', 'details' => [['errors' => [[
+                    'errorCode' => ['authorizationError' => 'CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION'],
+                    'message' => 'The Google Cloud project is only approved for use with test accounts.',
+                ]]]]],
+            ]], 403),
+        ]);
+
+        $this->signIn('ads')->assertRedirect(route('integrations.index'));
+        $this->get('/settings/integrations')->assertOk()
+            ->assertSee('only approved for test accounts')
+            ->assertSee('Apply for Basic access');
+    }
+
     public function test_callback_rejects_a_forged_state_a_denial_and_a_missing_scope(): void
     {
         $this->grantedScope = 'https://www.googleapis.com/auth/userinfo.profile';
