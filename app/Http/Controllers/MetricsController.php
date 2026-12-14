@@ -413,7 +413,11 @@ class MetricsController extends Controller
     {
         $period = $this->resolver->resolve($this->validateFilter($request));
 
-        return response()->json($surveys->forPeriod($period->start, $period->end, $this->metrics()->orderType()) + ['period' => $period->toArray()]);
+        return response()->json($surveys->forPeriod($period->start, $period->end, $this->metrics()->orderType()) + [
+            'period' => $period->toArray(),
+            // Read from the store by woo:sync, so the empty state need not ask for a CSV.
+            'synced' => app(\App\Services\WooSyncService::class)->surveysSynced(),
+        ]);
     }
 
     /** Download the period's cancellation form answers. */

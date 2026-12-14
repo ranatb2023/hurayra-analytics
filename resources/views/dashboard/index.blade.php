@@ -761,9 +761,10 @@
             </span>
             <div>
                 <p class="font-semibold text-ui-heading">No cancellation responses for this period</p>
-                <p class="mt-1 text-sm text-ui-secondary">Upload a cancellation-form CSV to see reasons and retention offers here.</p>
+                <p x-show="cs().synced" class="mt-1 text-sm text-ui-secondary">Answers sync from the store with WooCommerce. Nobody used the cancellation form in this period.</p>
+                <p x-show="!cs().synced" class="mt-1 text-sm text-ui-secondary">Upload a cancellation-form CSV to see reasons and retention offers here.</p>
             </div>
-            <a href="{{ route('uploads.index') }}" class="workspace-link no-print premium-action">Upload CSV <span aria-hidden="true">&#8599;&#65038;</span></a>
+            <a x-show="!cs().synced" href="{{ route('uploads.index') }}" class="workspace-link no-print premium-action">Upload CSV <span aria-hidden="true">&#8599;&#65038;</span></a>
         </div>
 
         <div x-show="cs().rows.length" x-cloak class="mt-(--ui-gap-layout) grid grid-cols-1 gap-(--ui-gap-layout) lg:grid-cols-5">

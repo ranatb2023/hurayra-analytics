@@ -175,6 +175,7 @@
                 <p class="mt-2 text-xs leading-relaxed text-ui-muted">
                     Export with <span class="font-mono text-ui-secondary">07-export-cancellation-form.sql</span> and upload it here.
                     It fills the Cancellation reasons panel on the Subscribers tab: why people cancelled and who took the retention discount.
+                    Not needed once the store has the dashboard's cancellation survey plugin: WooCommerce sync then reads it every hour.
                 </p>
             </div>
         </div>

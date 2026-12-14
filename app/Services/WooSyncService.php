@@ -28,9 +28,28 @@ class WooSyncService
 
     public const NOTES_SQL = 'database/export/05-export-status-history.sql';
 
+    public const SURVEYS_SQL = 'database/export/07-export-cancellation-form.sql';
+
+    /** The cancellation form is re-read in full, so at most this often. */
+    public const SURVEYS_EVERY_SECONDS = 3600;
+
+    /**
+     * sync_state keys for the cancellation form: when it was last read, how
+     * that went (ok, failed, missing = the store plugin is not installed),
+     * the error, and how many rows it had.
+     */
+    public const SURVEYS_CHECKED_AT = 'cancel_surveys_checked_at';
+
+    public const SURVEYS_STATUS = 'cancel_surveys_status';
+
+    public const SURVEYS_ERROR = 'cancel_surveys_error';
+
+    public const SURVEYS_ROWS = 'cancel_surveys_rows';
+
     public function __construct(
         private readonly CsvImportService $records,
         private readonly StatusHistoryImportService $history,
+        private readonly CancellationSurveyImportService $surveys,
     ) {}
 
     public function isConfigured(): bool
@@ -42,7 +61,10 @@ class WooSyncService
      * Pull everything changed since the last sync (or everything, on the
      * first run or with $full) and upsert it.
      *
-     * @return array{records:int, changes:int, since:?string, synced_at:string}
+     * The cancellation form is read too (hourly, or on a full read); its
+     * failure is recorded but never fails the orders sync.
+     *
+     * @return array{records:int, changes:int, surveys:?int, since:?string, synced_at:string}
      */
     public function sync(bool $full = false): array
     {
@@ -78,7 +100,78 @@ class WooSyncService
             DB::table('sync_state')->where('key', self::FULL_SYNC_REQUESTED)->delete();
         }
 
-        return ['records' => $records, 'changes' => $changes, 'since' => $since, 'synced_at' => $startedAt];
+        $surveys = $this->syncCancellationSurveys($since === null);
+
+        return ['records' => $records, 'changes' => $changes, 'surveys' => $surveys, 'since' => $since, 'synced_at' => $startedAt];
+    }
+
+    /**
+     * Every cancellation form row, shaped like the CSV export.
+     *
+     * @return iterable<int, array<string, mixed>>
+     */
+    public function fetchCancellationSurveys(): iterable
+    {
+        if ($this->usesApi()) {
+            return $this->api()->cancelSurveys();
+        }
+
+        return $this->select($this->load(self::SURVEYS_SQL));
+    }
+
+    /** True once the cancellation form has been read from the store successfully. */
+    public function surveysSynced(): bool
+    {
+        return DB::table('sync_state')->where('key', self::SURVEYS_STATUS)->value('value') === 'ok';
+    }
+
+    /**
+     * Read the whole cancellation form and make the table match it.
+     *
+     * @return int|null rows read; null when skipped or the read failed
+     */
+    private function syncCancellationSurveys(bool $force): ?int
+    {
+        $checked = DB::table('sync_state')->where('key', self::SURVEYS_CHECKED_AT)->value('value');
+
+        if (! $force && $checked !== null
+            && Clock::toLocal((string) $checked)->addSeconds(self::SURVEYS_EVERY_SECONDS)->isAfter(Clock::now())) {
+            return null;
+        }
+
+        $this->putState(self::SURVEYS_CHECKED_AT, Clock::gmt(Clock::now()));
+
+        try {
+            $rows = [];
+
+            foreach ($this->fetchCancellationSurveys() as $raw) {
+                $raw = array_change_key_case((array) $raw, CASE_LOWER);
+                $row = $this->surveys->normaliseRow(array_values($raw), array_flip(array_keys($raw)), null);
+
+                if ($row !== null) {
+                    $rows[$row['source_key']] = $row;
+                }
+            }
+
+            $count = $this->surveys->replaceAll($rows);
+        } catch (WooEndpointMissing) {
+            $this->putState(self::SURVEYS_STATUS, 'missing');
+            $this->putState(self::SURVEYS_ERROR, 'The store does not have the cancellation survey endpoint yet: install wordpress/mu-plugins/hurayra-dashboard-cancel-surveys.php. Until then, upload the CSV.');
+
+            return null;
+        } catch (Throwable $e) {
+            report($e);
+            $this->putState(self::SURVEYS_STATUS, 'failed');
+            $this->putState(self::SURVEYS_ERROR, $e->getMessage());
+
+            return null;
+        }
+
+        $this->putState(self::SURVEYS_STATUS, 'ok');
+        $this->putState(self::SURVEYS_ERROR, null);
+        $this->putState(self::SURVEYS_ROWS, (string) $count);
+
+        return $count;
     }
 
     /**

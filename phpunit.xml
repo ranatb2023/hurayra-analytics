@@ -29,6 +29,8 @@
         <env name="WC_API_URL" value=""/>
         <env name="WC_API_KEY" value=""/>
         <env name="WC_API_SECRET" value=""/>
+        <env name="GOOGLE_ADS_BIGQUERY_CREDENTIALS" value=""/>
+        <env name="GOOGLE_ADS_BIGQUERY_PROJECT" value=""/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>

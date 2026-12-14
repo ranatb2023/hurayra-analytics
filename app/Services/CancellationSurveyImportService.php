@@ -93,13 +93,7 @@ class CancellationSurveyImportService
             $rows[$row['source_key']] = $row;
         }
 
-        foreach (array_chunk(array_values($rows), 500) as $chunk) {
-            DB::table('cancellation_surveys')->upsert(
-                $chunk,
-                ['source_key'],
-                array_values(array_diff(array_keys($chunk[0]), ['source_key', 'created_at'])),
-            );
-        }
+        $this->upsert($rows);
 
         $import->update([
             'status' => 'completed',
@@ -110,6 +104,53 @@ class CancellationSurveyImportService
         ]);
 
         return $import->refresh();
+    }
+
+    /**
+     * Insert or update rows from normaliseRow(), keyed by source_key.
+     *
+     * @param  array<array-key, array<string, mixed>>  $rows
+     */
+    public function upsert(array $rows): int
+    {
+        foreach (array_chunk(array_values($rows), 500) as $chunk) {
+            DB::table('cancellation_surveys')->upsert(
+                $chunk,
+                ['source_key'],
+                array_values(array_diff(array_keys($chunk[0]), ['source_key', 'created_at'])),
+            );
+        }
+
+        return count($rows);
+    }
+
+    /**
+     * Make the table match a complete read from the store: upsert every row,
+     * then drop rows the store no longer has. That includes an accepted
+     * offer's "sub:" row once a survey for the same subscription arrives.
+     * An empty read is never treated as "the store has none".
+     *
+     * @param  array<string, array<string, mixed>>  $rows  keyed by source_key
+     */
+    public function replaceAll(array $rows): int
+    {
+        if ($rows === []) {
+            return 0;
+        }
+
+        DB::transaction(function () use ($rows) {
+            $this->upsert($rows);
+
+            $gone = DB::table('cancellation_surveys')->pluck('source_key')
+                ->reject(fn ($key) => isset($rows[$key]))
+                ->values();
+
+            foreach ($gone->chunk(500) as $chunk) {
+                DB::table('cancellation_surveys')->whereIn('source_key', $chunk->all())->delete();
+            }
+        });
+
+        return count($rows);
     }
 
     /** @return array<string, mixed>|null */

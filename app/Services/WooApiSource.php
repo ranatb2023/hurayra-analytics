@@ -141,6 +141,37 @@ class WooApiSource
     /** @var array<string, array{rows: array, ids: array, parent_of: array}> */
     private array $subscriptions = [];
 
+    /**
+     * The endpoint wordpress/mu-plugins/hurayra-dashboard-cancel-surveys.php
+     * adds to the store, under wc/v3 so the same read-only key can read it.
+     */
+    public const CANCEL_SURVEYS_ROUTE = 'hpf-cancel-surveys';
+
+    /**
+     * Every cancellation form row, shaped like 07-export-cancellation-form.sql.
+     * The whole set is read each time: it is small, and answers and retention
+     * offers change without touching any order's modified date.
+     *
+     * @return iterable<int, array<string, mixed>>
+     *
+     * @throws WooEndpointMissing when the store plugin is not installed
+     */
+    public function cancelSurveys(): iterable
+    {
+        $page = 1;
+
+        do {
+            $response = $this->get(self::CANCEL_SURVEYS_ROUTE, ['page' => $page, 'per_page' => 500], retry: false);
+            $pages = (int) $response->header('X-WP-TotalPages');
+
+            foreach ((array) $response->json() as $row) {
+                if (is_array($row)) {
+                    yield $row;
+                }
+            }
+        } while ($page++ < $pages);
+    }
+
     /** Orders as WP Admin's "All" counts them. */
     public function orderCount(): int
     {
@@ -263,14 +294,19 @@ class WooApiSource
         } while ($page++ < $pages);
     }
 
-    private function get(string $path, array $query = []): Response
+    private function get(string $path, array $query = [], bool $retry = true): Response
     {
-        $response = $this->client()->get($path, $query);
+        $client = $this->client();
+        // A missing route will not appear on a retry; don't wait for it.
+        $response = ($retry ? $client : $client->retry(1, throw: false))->get($path, $query);
 
         if ($response->failed()) {
             $message = $response->json('message') ?? $response->reason();
+            $error = "WooCommerce API {$path} returned {$response->status()}: {$message}";
 
-            throw new RuntimeException("WooCommerce API {$path} returned {$response->status()}: {$message}");
+            throw $response->status() === 404 && $response->json('code') === 'rest_no_route'
+                ? new WooEndpointMissing($error)
+                : new RuntimeException($error);
         }
 
         return $response;
