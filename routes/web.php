@@ -8,6 +8,7 @@ use App\Http\Controllers\GoogleMarketingController;
 use App\Http\Controllers\KlaviyoController;
 use App\Http\Controllers\LoginController;
 use App\Http\Controllers\MetricsController;
+use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\UploadController;
 use Illuminate\Support\Facades\Route;
 
@@ -19,6 +20,14 @@ Route::middleware('guest')->group(function () {
 // Everything else needs a dashboard login (php artisan dashboard:user).
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [LoginController::class, 'destroy'])->name('logout');
+
+    // The signed-in user's own name, password and picture.
+    Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
+    Route::put('/profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::put('/profile/password', [ProfileController::class, 'password'])->middleware('throttle:6,1')->name('profile.password');
+    Route::get('/profile/avatar', [ProfileController::class, 'avatar'])->name('profile.avatar');
+    Route::post('/profile/avatar', [ProfileController::class, 'storeAvatar'])->middleware('throttle:10,1')->name('profile.avatar.store');
+    Route::delete('/profile/avatar', [ProfileController::class, 'destroyAvatar'])->name('profile.avatar.destroy');
 
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
 

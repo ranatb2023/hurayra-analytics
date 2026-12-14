@@ -1,16 +1,18 @@
 {{--
-    Who is signed in, and the way out. Kept apart from the navigation lists:
-    signing out is an account action, not a data-management page.
+    Who is signed in (a link to their profile), and the way out. Kept apart
+    from the navigation lists: signing out is an account action, not a
+    data-management page.
 --}}
 @auth
-    <div class="workspace-account flex items-center gap-2.5 rounded-ui-row px-3 py-2">
-        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-ui-pill bg-(--ui-primary-tint) text-xs font-semibold text-ui-primary" aria-hidden="true">
-            {{ \Illuminate\Support\Str::upper(\Illuminate\Support\Str::substr(auth()->user()->name ?: auth()->user()->email, 0, 1)) }}
-        </span>
-        <span class="min-w-0 flex-1">
-            <span class="block truncate text-sm font-medium text-ui-body">{{ auth()->user()->name ?: 'Signed in' }}</span>
-            <span class="block truncate text-xs text-ui-muted" title="{{ auth()->user()->email }}">{{ auth()->user()->email }}</span>
-        </span>
+    <div class="workspace-account flex items-center gap-1 rounded-ui-row">
+        <a href="{{ route('profile.edit') }}" @if (request()->routeIs('profile.*')) aria-current="page" @endif
+           class="workspace-account-link flex min-w-0 flex-1 items-center gap-2.5 rounded-ui-row px-3 py-2" title="Your profile">
+            @include('partials.avatar', ['user' => auth()->user()])
+            <span class="min-w-0 flex-1">
+                <span class="block truncate text-sm font-medium text-ui-body">{{ auth()->user()->name ?: 'Signed in' }}</span>
+                <span class="block truncate text-xs text-ui-muted" title="{{ auth()->user()->email }}">{{ auth()->user()->email }}</span>
+            </span>
+        </a>
         <form method="POST" action="{{ route('logout') }}">
             @csrf
             <button type="submit" class="workspace-account-signout flex h-8 w-8 items-center justify-center rounded-ui-control" aria-label="Sign out">
